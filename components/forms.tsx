@@ -1,7 +1,7 @@
 'use client'
-import { useState, useRef, useEffect, type ReactNode, type FormEvent } from 'react'
+import { useState, useEffect, type ReactNode, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Check, Copy, Download, LoaderCircle, Mic, Moon, Pause, Sun, Volume2 } from 'lucide-react'
+import { ArrowRight, Check, Copy, Download, LoaderCircle, Moon, Sun } from 'lucide-react'
 
 export function Theme(){
   const [dark,setDark]=useState(true)
@@ -61,44 +61,6 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
       {result?.answer?<div className="notice guidance" role="status"><strong>{result.mode}</strong><p>{result.answer}</p></div>:result?.message&&(!inline||failed)&&<p className={failed?'notice error':'notice success'} role={failed?'alert':'status'}>{result.message}</p>}
     </>}
   </form>
-}
-
-export function VoiceAnswer({prompt}:{prompt:string}){
-  const [recording,setRecording]=useState(false)
-  const [consent,setConsent]=useState(false)
-  const [message,setMessage]=useState('')
-  const [answer,setAnswer]=useState('')
-  type Recognition={start:()=>void;stop:()=>void;onresult:((event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null;onend:(()=>void)|null;onerror:((event:{error:string})=>void)|null;lang:string;continuous:boolean}
-  const engine=useRef<Recognition|null>(null)
-  function listen(){
-    if(recording){engine.current?.stop();return}
-    if(!consent){setMessage('Give recording consent to use the microphone.');return}
-    const browser=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition}
-    const Recognizer=browser.SpeechRecognition||browser.webkitSpeechRecognition
-    if(!Recognizer){setMessage('Speech recognition is unavailable in this browser. You can type your answer below.');return}
-    try{
-      const recognition=new Recognizer()
-      engine.current=recognition
-      recognition.lang='en-NG'
-      recognition.continuous=true
-      recognition.onresult=event=>{setAnswer(Array.from(event.results).map(result=>result[0].transcript).join(' '))}
-      recognition.onend=()=>setRecording(false)
-      recognition.onerror=()=>{setRecording(false);setMessage('Speech recognition could not continue. Check microphone permissions or type your answer.')}
-      recognition.start()
-      setRecording(true)
-      setMessage('')
-    }catch{setMessage('Could not start the microphone. You can type below.')}
-  }
-  return <>
-    <div className="button-row">
-      <button className="btn outline" type="button" onClick={()=>{if('speechSynthesis' in window){speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(prompt);utterance.lang='en-GB';speechSynthesis.speak(utterance)}}}><Volume2 size={17}/> Read question</button>
-      <button className="btn outline" type="button" onClick={()=>window.speechSynthesis?.cancel()}>Mute</button>
-      <button className={'btn '+(recording?'danger':'outline')} type="button" onClick={listen}>{recording?<Pause size={17}/>:<Mic size={17}/>} {recording?'Stop recording':'Use microphone'}</button>
-    </div>
-    <label className="checkbox"><input type="checkbox" checked={consent} onChange={e=>{setConsent(e.target.checked);if(!e.target.checked)engine.current?.stop()}}/> I consent to browser speech recognition. My browser may process audio with its speech service. SkillBridge saves the submitted transcript.</label>
-    {message&&<p className="notice" role="status">{message}</p>}
-    <label>Your answer or transcript<textarea name="answer" required rows={5} value={answer} onChange={e=>setAnswer(e.target.value)} maxLength={3000}/></label>
-  </>
 }
 
 export function RefreshOnFocus(){

@@ -62,28 +62,68 @@ test('Private profiles, resume protection, score, credential verification and in
  const resume=connection.prepare('SELECT id FROM resumes WHERE owner=?').get(member.id) as {id:string}
  expect((await guest.request.get('/api/resume/'+resume.id)).status()).toBe(401)
  expect((await member.request.get('/api/resume/'+resume.id)).status()).toBe(200)
- const start=await post(member.request,'start-assessment',{id:'javascript'})
- await page.goto(start.href)
- const attempt=start.href.split('/').at(-1)
- const record=connection.prepare('SELECT snapshot FROM attempts WHERE id=?').get(attempt) as {snapshot:string}
- const answers=JSON.parse(record.snapshot) as {answer:number}[]
- for(const [index,question] of answers.entries())await page.locator('input[name=q'+index+'][value="'+question.answer+'"]').check()
- await page.getByRole('button',{name:'Submit assessment'}).click()
- await expect(page.getByRole('heading',{name:'Score · 100%'})).toBeVisible()
- await page.getByRole('link',{name:'View your credential'}).click()
- await expect(page.getByText('Valid credential')).toBeVisible()
- await guestPage.goto(page.url())
- await expect(guestPage.getByAltText('QR code for this credential verification page')).toBeVisible()
- const interview=await post(member.request,'start-assessment',{id:'interview'})
- await page.goto(interview.href)
- await page.getByLabel('Your answer or transcript').fill('I would use Promise.allSettled to keep successful results.')
- await page.getByRole('button',{name:'Send answer'}).click()
- await expect(page.getByText(/You mentioned Promise\.allSettled/)).toBeVisible()
+ const interview=await post(member.request,'start-assessment',{id:'voice-software'})
  const interviewId=interview.href.split('/').at(-1)
- await post(member.request,'interview',{id:interviewId,answer:'I would retry the failed operation only.'})
- await post(member.request,'interview',{id:interviewId,answer:'I would simulate a network rejection in a test.'})
- const interviewRow=connection.prepare('SELECT status FROM attempts WHERE id=?').get(interviewId) as {status:string}
- expect(interviewRow.status).toBe('Awaiting review')
+ await page.addInitScript(()=>{
+  const replies=['I would review logs, error reports and metrics to reproduce the error and identify affected requests.']
+  class SimulatedRecognition {
+   onresult?: (data:{results:Array<{isFinal:boolean;0:{transcript:string}}>})=>void
+   onend?:()=>void
+   start(){setTimeout(()=>{
+    const transcript=replies.shift()
+    if(transcript)this.onresult?.({results:[{isFinal:true,0:{transcript}}]})
+   },30)}
+   stop(){this.onend?.()}
+   abort(){}
+  }
+  Object.defineProperty(window,'SpeechRecognition',{value:SimulatedRecognition})
+  Object.defineProperty(window,'speechSynthesis',{value:{
+   cancel(){},
+   speak(utterance:SpeechSynthesisUtterance){setTimeout(()=>utterance.onend?.(new SpeechSynthesisEvent('end',{utterance})),10)},
+  }})
+ })
+ await page.goto(interview.href)
+ await expect(page.locator('textarea')).toHaveCount(1)
+ const code=page.getByLabel('Code',{exact:true})
+ await code.fill('function summarizeResults(results) { const passed = results.filter(Boolean).length; return {passed, failed: results.length - passed}; }')
+ await page.getByRole('button',{name:'Run JavaScript'}).click()
+ await expect(page.getByText('All passed · Passed')).toBeVisible({timeout:15000})
+ await code.fill('while (true) {}')
+ await page.getByRole('button',{name:'Run JavaScript'}).click()
+ await expect(page.getByText(/interrupted|timed out/i)).toBeVisible({timeout:15000})
+ await code.fill('function summarizeResults(results) { if (typeof fetch !== "undefined") throw new Error("Unexpected network API"); const passed = results.filter(Boolean).length; return {passed, failed: results.length - passed}; }')
+ await page.getByRole('button',{name:'Run JavaScript'}).click()
+ await expect(page.getByText('Mixed results · Passed')).toBeVisible({timeout:15000})
+ await page.getByLabel('Include this code with my next spoken answer').check()
+ await page.getByLabel(/Allow microphone transcription/).check()
+ await page.getByRole('button',{name:'Start voice assessment'}).click()
+ await expect(page.getByText('Listening to your answer')).toBeVisible()
+ await expect(page.getByText('1 answer saved')).toBeVisible({timeout:35000})
+ const saved=connection.prepare('SELECT answers FROM attempts WHERE id=?').get(interviewId) as {answers:string}
+ const firstTurn=JSON.parse(saved.answers)[0]
+ expect(firstTurn.judgment).toBe('supported')
+ expect(firstTurn.code).toContain('summarizeResults')
+ await post(member.request,'interview',{id:interviewId,turn:'0',answer:'Duplicate request'},409)
+ await page.close()
+ let done=false
+ let turn=1
+ while(!done&&turn<6){
+  const result=await post(member.request,'interview',{id:interviewId,turn:String(turn),answer:'I would roll back or use a feature flag to reduce impact, then add a regression test and confirm the fix in staging.'})
+  done=result.interview.done
+  turn++
+ }
+ expect(done).toBe(true)
+ const reviewer=await account(browser,'Assessment Reviewer')
+ connection.prepare("UPDATE users SET role='admin' WHERE id=?").run(reviewer.id)
+ await post(reviewer.request,'admin-review',{id:interviewId,score:'90',detail:'Verified the technical reasoning and code evidence.'})
+ const resultPage=await member.context.newPage()
+ await resultPage.goto(interview.href)
+ await expect(resultPage.getByRole('heading',{name:'Score · 90%'})).toBeVisible()
+ await resultPage.getByRole('link',{name:'View your credential'}).click()
+ await expect(resultPage.getByText('Valid credential')).toBeVisible()
+ await guestPage.goto(resultPage.url())
+ await expect(guestPage.getByAltText('QR code for this credential verification page')).toBeVisible()
+ await reviewer.context.close()
  expect((await guest.request.post('/api/paystack/webhook',{data:{event:'charge.success'}})).status()).toBe(401)
  expect((await member.request.post('/api/action',{headers:{origin:'https://another-origin.test'},form:{_action:'logout'}})).status()).toBe(403)
  connection.close()
@@ -144,14 +184,17 @@ test('Role-specific assessments require sign-in and match the member profile',as
   await post(member.request,'profile',{name,slug:role+'-role',country:'Nigeria',career_role:role,years:'2'})
  }
  await post(professional.request,'start-assessment',{id:'javascript'},403)
- await post(professional.request,'start-assessment',{id:'role-sales'},403)
- const first=await post(professional.request,'start-assessment',{id:'role-finance'})
- const second=await post(another.request,'start-assessment',{id:'role-sales'})
+ await post(professional.request,'start-assessment',{id:'voice-sales'},403)
+ const first=await post(professional.request,'start-assessment',{id:'voice-finance'})
+ const second=await post(another.request,'start-assessment',{id:'voice-sales'})
  const financePage=await professional.context.newPage()
  const servicePage=await another.context.newPage()
  await financePage.goto(first.href)
  await servicePage.goto(second.href)
+ await financePage.getByRole('button',{name:'Show captions'}).click()
  await expect(financePage.getByText(/monthly reconciliation/)).toBeVisible()
+ await expect(financePage.locator('textarea')).toHaveCount(0)
+ await servicePage.getByRole('button',{name:'Show captions'}).click()
  await expect(servicePage.getByText(/unexpected charge/)).toBeVisible()
  await Promise.all([professional.context.close(),another.context.close()])
 })

@@ -1,7 +1,9 @@
 import type { NextConfig } from 'next'
 const config: NextConfig = {
   poweredByHeader:false,
-  outputFileTracingIncludes:{'/*':['./lib/schema.sql','./content/official-jobs.json']},
+  serverExternalPackages:['onnxruntime-node'],
+  outputFileTracingExcludes:{'/*':['./node_modules/onnxruntime-node/bin/**/win32/**/*','./node_modules/onnxruntime-node/bin/**/darwin/**/*','./node_modules/onnxruntime-node/bin/**/linux/arm64/**/*','./node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_cuda.so','./node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_tensorrt.so']},
+  outputFileTracingIncludes:{'/*':['./lib/schema.sql','./content/official-jobs.json'],'/api/action':['./node_modules/onnxruntime-node/bin/**/linux/x64/libonnxruntime.so*']},
   distDir:process.env.SKILLBRIDGE_DIST_DIR || '.next',
   async headers(){return [{source:'/:path*',headers:[
     {key:'X-Content-Type-Options',value:'nosniff'},

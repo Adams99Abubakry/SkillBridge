@@ -52,7 +52,6 @@ export function roleScenario(roleId:string,variant:number){
  const hours=2+Math.floor(variant/1472)%15
  return {prompt:role.scenario+' '+constraints[variant%constraints.length]+' Your response affects '+affected+' people and you have '+hours+' staff-hours available. '+angles[Math.floor(variant/constraints.length)%angles.length]}
 }
-const skillTemplates={software:['javascript','interview'],data:['data'],design:['design'],operations:['product']} as Record<string,string[]>
 export function assignedTemplates(role:string){
- return careers.some(item=>item.id===role)?['role-'+role,...(skillTemplates[role]||[])]:[]
+ return careers.some(item=>item.id===role)?['voice-'+role]:[]
 }

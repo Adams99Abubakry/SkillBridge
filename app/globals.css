@@ -251,3 +251,23 @@ h1,h2,h3,.logo,.stat strong{font-family:"Space Grotesk",system-ui,sans-serif}
 @media(max-width:520px){.logo{font-size:22px}.logo-mark{width:27px;height:27px;padding:5px}.intro-main h1{font-size:clamp(49px,13vw,74px);margin-block:17px}.intro-main p{font-size:16px}.intro-strip-inner{grid-template-columns:repeat(2,1fr);padding-block:9px;font-size:11px}.intro-strip-inner .intro-scroll{justify-self:start}.panel-content{padding:16px;min-height:273px}.panel-heading h2{font-size:26px}.panel-tabs button{font-size:11px}.panel-tabs button svg{width:14px}}
 
 .eyebrow{display:inline-flex;align-items:center;gap:7px;color:var(--green);font:650 11px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase}
+
+.voice-layout{display:grid;gap:1rem;align-items:start}
+.voice-layout.with-code{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.voice-room{text-align:center;justify-items:center;min-height:21rem;align-content:center}
+.voice-room .button-row{justify-content:center}
+.voice-room .checkbox,.voice-room .notice{max-width:32rem;text-align:left}
+.voice-orb{display:grid;place-items:center;width:88px;height:88px;border-radius:50%;background:var(--mint);color:var(--green);border:1px solid var(--line)}
+.voice-speaking,.voice-listening{animation:voice-wave 1.7s ease-out infinite}
+.voice-listening{outline:2px solid var(--green);outline-offset:3px}
+.voice-thinking{animation:voice-wave 1.25s ease-in-out infinite alternate}
+.voice-status{display:grid;gap:.25rem}
+.voice-status span{color:var(--muted);font-size:.86rem}
+.voice-captions{width:100%}
+.voice-captions strong:not(:first-child){display:block;margin-top:.6rem}
+.interview-code textarea,.submitted-code{width:100%;font:500 .92rem/1.55 var(--mono);tab-size:2;white-space:pre-wrap;overflow-wrap:anywhere}
+.interview-code textarea{min-height:11rem}
+.interview-code ul{margin:0;padding-left:1.25rem}
+@keyframes voice-wave{50%{box-shadow:0 0 0 8px var(--mint)}}
+@media(max-width:780px){.voice-layout.with-code{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.voice-orb{animation:none}}

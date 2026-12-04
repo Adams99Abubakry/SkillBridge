@@ -1,12 +1,15 @@
 {
   "dependencies": {
+    "@huggingface/tokenizers": "^0.2.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@vercel/blob": "^2.9.0",
     "framer-motion": "^15.0.1",
     "lucide-react": "^1.87.0",
     "next": "^16.5.0",
+    "onnxruntime-node": "^1.31.1",
     "openid-client": "^6.9.1",
     "qrcode": "^1.5.4",
+    "quickjs-emscripten": "^0.32.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",

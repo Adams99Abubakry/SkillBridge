@@ -6,7 +6,7 @@ import { ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Che
 
 const modes=[
  {label:'Profile',icon:UserRound,title:'Set your direction',copy:'Choose a target role and add the skills and work you want employers to see.',properties:[['Role family','Finance & Accounting'],['Work preference','Remote or hybrid'],['Profile visibility','Private until published']],href:'/workspace-profile',action:'Set up a profile'},
- {label:'Assessment',icon:Crosshair,title:'Work a real scenario',copy:'Answer a case matched to your field. Questions vary by attempt, and feedback follows a rubric.',properties:[['Assessment','Reconcile a discrepancy'],['Format','Written work sample'],['Review criteria','Accuracy, controls, communication']],href:'/assessments',action:'Open my assessments'},
+ {label:'Assessment',icon:Crosshair,title:'Work a real scenario',copy:'Talk through a case matched to your field. The interviewer follows up based on what you say.',properties:[['Assessment','Reconcile a discrepancy'],['Format','Voice conversation'],['Review criteria','Accuracy, controls, communication']],href:'/assessments',action:'Open my assessments'},
  {label:'Opportunities',icon:BriefcaseBusiness,title:'Find work in your field',copy:'Browse official job listings, filter by career field, or see jobs ordered by your profile.',properties:[['Career field','Finance & Accounting'],['Location','Nigeria'],['Source','Official employer board']],href:'/jobs?role=finance',action:'Explore matching jobs'},
 ]
 const paths=[
@@ -56,7 +56,7 @@ export function Landing({signed,official}:{signed:boolean;official:number}){
  <section className="wrap landing-section faq"><div><p className="eyebrow">FAQs</p><h2>Before you start.</h2></div><div>{[
   ['What do I do after creating an account?','Select a target field in your profile. SkillBridge uses it to assign assessments and rank relevant jobs.'],
   ['Can I find work outside software?','Yes. Search by title, organization, location, or career field. The catalog includes finance, operations, education, agriculture, healthcare, and more.'],
-  ['Do I need a microphone for assessments?','You can type your interview answers. Browser transcription is optional and requires consent.'],
+  ['Do I need a microphone for assessments?','Yes. A supported browser uses your microphone to transcribe spoken answers with your consent.'],
   ['How are external jobs checked?','Listings come from official employer feeds and link back to the original application page. We refresh connected feeds automatically.'],
  ].map(([question,answer])=><details key={question}><summary>{question}</summary><p>{answer}</p></details>)}</div></section>
  <section className="landing-divider"><div className="wrap cta"><div><h2>Start with the work you want.</h2><p>Choose a role to personalize your SkillBridge workspace.</p></div><Link className="btn primary" href={action}>{signed?'Open my workspace':'Create an account'} <ArrowRight size={17}/></Link></div></section>

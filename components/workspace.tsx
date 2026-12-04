@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, AudioLines, BadgeCheck, BriefcaseBusiness, CheckCircle2, ClipboardCheck, Code2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
+import { ArrowRight, AudioLines, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 import { ActionForm } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
 import { serverTime, row, rows, score,type RecordRow } from '@/lib/db'
@@ -24,7 +24,7 @@ export function Dashboard({user}:{user:RecordRow}){
  const count=(query:string)=>Number(row(query,user.id)?.n||0)
  const completion=Math.round(100*[user.name,user.headline,user.bio,user.location,user.skills,count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')].filter(Boolean).length/6)
  const credentialCount=count('SELECT COUNT(*) n FROM credentials WHERE owner=? AND revoked IS NULL')
- const active=count("SELECT COUNT(*) n FROM attempts WHERE owner=? AND status IN ('In progress','Awaiting review')")
+ const active=count("SELECT COUNT(*) n FROM attempts WHERE owner=? AND (status='Awaiting review' OR (status='In progress' AND template LIKE 'voice-%'))")
  const applications=count('SELECT COUNT(*) n FROM applications WHERE owner=?')
  const result=score(user.id)
  const latest=rows('SELECT a.id,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? ORDER BY a.created DESC LIMIT 5',user.id)
@@ -60,16 +60,18 @@ export function ProfileEditor({user}:{user:RecordRow}){
 }
 function Remove({id,table}:{id:string;table:string}){return <ActionForm action="remove-profile-item" id={id} button="Remove" kind="outline small" inline><input type="hidden" name="table" value={table}/></ActionForm>}
 
-export function Assessments({user,filter}:{user?:RecordRow;filter:string}){
- const assigned=[...assignedTemplates(user?.career_role||''),...rows('SELECT template FROM template_roles WHERE career_role=?',user?.career_role||'').map(item=>item.template)]
+export function Assessments({user}:{user?:RecordRow}){
  const match=careers.find(career=>career.id===user?.career_role)
- const all=rows('SELECT id,skill,level,format,title,detail,duration FROM templates ORDER BY rowid').filter(item=>assigned.includes(item.id))
- const attempts=user?rows('SELECT a.id,a.template,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? ORDER BY a.created DESC LIMIT 30',user.id):[]
- const visible=filter?all.filter(item=>item.format===filter||item.skill===filter):all
- return <><Title eyebrow="DEMONSTRATE YOUR SKILLS" title="Assessments" description={match?'Your assessment track for '+match.label+'.':'Choose a target role to get assessments tailored to your work.'} action={<Link href="/workspace-profile" className="btn outline">{match?'Change target role':'Set target role'}</Link>}/><nav className="filter-pills" aria-label="Assessment formats">{['','Quiz','Written','Practical','Interview'].map(item=><Link className={filter===item?'active':''} href={item?'/assessments?type='+item:'/assessments'} key={item||'all'}>{item||'All formats'}</Link>)}</nav>
- {!visible.length&&<Card><Empty title={match?'No assessments in this format for your track':'Tell us what you want to do'}><Link className="text-link" href="/workspace-profile">Update your profile <ArrowRight size={16}/></Link></Empty></Card>}<div className="catalog-grid">{visible.map(item=>{const current=attempts.find(a=>a.template===item.id&&a.status==='In progress');return <Card key={item.id} icon={item.format==='Interview'?AudioLines:item.format==='Practical'?Code2:ClipboardCheck}><div className="tags"><span>{item.format}</span><span>{item.level}</span>{Boolean(item.duration)&&<span>{Number(item.duration)/60} min</span>}</div><h2>{item.title}</h2><p className="muted">{item.detail}</p>
- {current?<Link className="btn primary" href={'/assessment/'+current.id}>Resume assessment <ArrowRight size={16}/></Link>:user?<ActionForm action="start-assessment" id={item.id} button="Start assessment" arrow/>:<Link className="btn primary" href="/register">Get started <ArrowRight size={16}/></Link>}</Card>})}</div>
- {user&&<Card title="Assessment history">{attempts.length?attempts.map(item=><Link className="list-row" key={item.id} href={'/assessment/'+item.id}><strong>{item.title}</strong><span>{item.status}{item.score!==null?' · '+item.score+'%':''}</span></Link>):<Empty title="No attempts yet"/>}</Card>}</>
+ const assigned=assignedTemplates(user?.career_role||'')
+ const template=assigned[0]?row('SELECT id,skill,level,title,detail FROM templates WHERE id=?',assigned[0]):undefined
+ const history=user?rows("SELECT a.id,a.template,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? AND (a.status<>'In progress' OR a.template LIKE 'voice-%') ORDER BY a.created DESC LIMIT 30",user.id):[]
+ const ongoing=history.find(item=>item.template===template?.id&&item.status==='In progress')
+ return <><Title eyebrow="DEMONSTRATE YOUR SKILLS" title="Voice assessments" description={match?'Your interview track for '+match.label+'.':'Choose a target role to get a voice assessment tailored to your work.'} action={<Link href="/workspace-profile" className="btn outline">{match?'Change target role':'Set target role'}</Link>}/>
+ {template?<Card icon={AudioLines} title={template.title} description={template.detail}>
+  <div className="tags"><span>Voice interview</span>{template.id==='voice-software'&&<span>JavaScript exercise</span>}</div>
+  {ongoing?<Link className="btn primary" href={'/assessment/'+ongoing.id}>Resume interview <ArrowRight size={16}/></Link>:<ActionForm action="start-assessment" id={template.id} button="Open voice assessment" arrow/>}
+ </Card>:<Card><Empty title="Tell us what you want to do"><Link className="text-link" href="/workspace-profile">Update your profile <ArrowRight size={16}/></Link></Empty></Card>}
+ <Card title="Assessment history">{history.length?history.map(item=><Link className="list-row" key={item.id} href={'/assessment/'+item.id}><strong>{item.title}</strong><span>{item.status}{item.score!==null?' · '+item.score+'%':''}</span></Link>):<Empty title="No attempts yet"/>}</Card></>
 }
 export function Credentials({user}:{user:RecordRow}){
  const credentials=rows('SELECT * FROM credentials WHERE owner=? ORDER BY issued DESC',user.id)

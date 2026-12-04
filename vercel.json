@@ -1,1 +1,9 @@
-{"crons":[{"path":"/api/cron/opportunities","schedule":"0 6 * * *"}]}
+{
+  "crons": [
+    {
+      "path": "/api/cron/opportunities",
+      "schedule": "0 6 * * *"
+    }
+  ],
+  "installCommand": "ONNXRUNTIME_NODE_INSTALL=skip npm ci"
+}

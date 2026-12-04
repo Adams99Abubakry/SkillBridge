@@ -21,7 +21,7 @@ export default async function Section({params,searchParams}:{params:Promise<{sec
   case 'login':case 'register':case 'recover':return <><Header signed={Boolean(user)}/><main id="main"><AuthPage mode={section} oauthFailed={param(query,'oauth')==='failed'}/></main><Footer/></>
   case 'dashboard':content=<Dashboard user={user!}/>;break
   case 'workspace-profile':content=<ProfileEditor user={user!}/>;break
-  case 'assessments':content=<Assessments user={user} filter={param(query,'type')}/>;break
+  case 'assessments':content=<Assessments user={user}/>;break
   case 'credentials':content=<Credentials user={user!}/>;break
   case 'jobs':scheduleJobRefresh();content=<Jobs user={user} query={query}/>;break
   case 'applications':content=<Applications user={user!}/>;break
