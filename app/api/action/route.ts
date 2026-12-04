@@ -28,22 +28,30 @@ function setSession(request:NextRequest,result:NextResponse,value:string,maxAge=
 
 export async function POST(request:NextRequest){
   if(catalogOnly)return response({message:'Account storage is unavailable. Try again later.'},503)
-  try{return await withMutation(()=>handleAction(request))}
-  catch(error){
-    if(error instanceof StateConflict)return response({message:'Another change finished first. Please try again.'},409)
-    console.error('SkillBridge persistence failed',error instanceof Error?error.name:'Unknown')
-    return response({message:'Could not save your changes. Please try again.'},503)
-  }
-}
-async function handleAction(request:NextRequest){
   try{
     const origin=request.headers.get('origin')
     const host=request.headers.get('host')
     const forwardedHost=request.headers.get('x-forwarded-host')
     check(origin && [host,forwardedHost].includes(new URL(origin).host),'Request origin is invalid.',403)
-    const length=Number(request.headers.get('content-length'))
-    check(length<=6*1024*1024,'The upload is too large.',413)
+    check(Number(request.headers.get('content-length'))<=6*1024*1024,'The upload is too large.',413)
     const form=await request.formData()
+    const retries=['register','login','recover','profile','start-assessment','logout','close-account'].includes(String(form.get('_action')))?2:0
+    for(let attempt=0;;attempt++){
+      try{return await withMutation(()=>handleAction(request,form))}
+      catch(error){
+        if(!(error instanceof StateConflict)||attempt>=retries)throw error
+        await new Promise(resolve=>setTimeout(resolve,55*(attempt+1)))
+      }
+    }
+  }catch(error){
+    if(error instanceof ActionError)return response({message:error.message},error.code)
+    if(error instanceof StateConflict)return response({message:'The workspace was busy. Please try saving again.'},409)
+    console.error('SkillBridge persistence failed',error instanceof Error?error.name:'Unknown')
+    return response({message:'Could not save your changes. Please try again.'},503)
+  }
+}
+async function handleAction(request:NextRequest,form:FormData){
+  try{
     const text=(key:string,max=3000)=>String(form.get(key)??'').trim().slice(0,max)
     const required=(key:string,max=3000)=>{const value=text(key,max);check(value,'Complete the required fields.');return value}
     const integer=(key:string,min:number,max:number)=>{const value=Number(required(key,16));check(Number.isSafeInteger(value)&&value>=min&&value<=max,'Enter a valid '+key+'.');return value}
@@ -228,8 +236,15 @@ async function handleAction(request:NextRequest){
         const questions=JSON.parse(template.questions) as Question[]
         const variantKey=digest(user.id+key)
         const variant=Number.parseInt(variantKey.slice(0,8),16)
-        const personalized=target.startsWith('role-')?roleScenario(user.career_role,variant):null
-        run('INSERT INTO attempts(id,owner,template,snapshot,created) VALUES(?,?,?,?,?)',key,user.id,target,JSON.stringify(personalized?[personalized]:snapshot(questions).slice(0,template.format==='Quiz'?5:questions.length)),millis())
+        let formSnapshot=JSON.stringify(snapshot(questions).slice(0,template.format==='Quiz'?5:questions.length))
+        if(target.startsWith('role-')){
+          for(let offset=0;offset<16;offset++){
+            const personalized=roleScenario(user.career_role,variant+offset)
+            formSnapshot=JSON.stringify([personalized])
+            if(!row('SELECT id FROM attempts WHERE template=? AND snapshot=? LIMIT 1',target,formSnapshot))break
+          }
+        }
+        run('INSERT INTO attempts(id,owner,template,snapshot,created) VALUES(?,?,?,?,?)',key,user.id,target,formSnapshot,millis())
         return key
       })
       return ok('Assessment ready.','/assessment/'+attempt)

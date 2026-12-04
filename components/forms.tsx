@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, Copy, Download, LoaderCircle, Mic, Moon, Pause, Sun, Volume2 } from 'lucide-react'
 
 export function Theme(){
-  const [dark,setDark]=useState(false)
+  const [dark,setDark]=useState(true)
   return <button className="icon-button" type="button" aria-label="Toggle colour theme" onClick={()=>{
     const next=document.documentElement.dataset.theme!=='dark'
     document.documentElement.dataset.theme=next?'dark':'light'

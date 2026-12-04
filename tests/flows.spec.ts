@@ -21,8 +21,10 @@ async function account(browser:Browser,name:string){
 test('Responsive landing page and account recovery',async({page,browser})=>{
  await page.setViewportSize({width:390,height:844})
  await page.goto('/')
- await expect(page.getByRole('heading',{level:1})).toContainText('Good work')
+ await expect(page.getByRole('heading',{level:1})).toContainText('Show the work.')
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+ await page.getByRole('button',{name:'Assessment',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Work a real scenario'})).toBeVisible()
  await page.getByRole('link',{name:'Create an account'}).first().click()
  await page.getByLabel('Full name').fill('Recovery Test')
  await page.getByLabel('Email address').fill('recovery-test@skillbridge.test')
