@@ -21,9 +21,9 @@ async function account(browser:Browser,name:string){
 test('Responsive landing page and account recovery',async({page,browser})=>{
  await page.setViewportSize({width:390,height:844})
  await page.goto('/')
- await expect(page.getByRole('heading',{level:1})).toContainText('Your skills deserve')
+ await expect(page.getByRole('heading',{level:1})).toContainText('Good work')
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
- await page.getByRole('link',{name:'Get started'}).first().click()
+ await page.getByRole('link',{name:'Create an account'}).first().click()
  await page.getByLabel('Full name').fill('Recovery Test')
  await page.getByLabel('Email address').fill('recovery-test@skillbridge.test')
  await page.getByLabel('Password',{exact:true}).fill(password)
@@ -47,7 +47,7 @@ test('Private profiles, resume protection, score, credential verification and in
  const guest=await browser.newContext({baseURL:origin})
  const page=await member.context.newPage()
  const guestPage=await guest.newPage()
- const profile={slug:'assessment-candidate',name:'Assessment Candidate',country:'Nigeria',location:'Lagos',years:'2',skills:'JavaScript',headline:'Software developer'}
+ const profile={slug:'assessment-candidate',name:'Assessment Candidate',country:'Nigeria',location:'Lagos',years:'2',skills:'JavaScript',career_role:'software',headline:'Software developer'}
  await post(member.request,'profile',profile)
  expect((await guestPage.goto('/profile/assessment-candidate'))?.status()).toBe(404)
  await post(member.request,'profile',{...profile,public:'on'})
@@ -97,7 +97,7 @@ test('Verified hiring, proposals, milestones, messaging and administration',asyn
  await post(candidate.request,'admin-company',{id:company.id,status:'Verified'},403)
  connection.prepare("UPDATE users SET role='admin' WHERE id=?").run(operator.id)
  await post(operator.request,'admin-company',{id:company.id,status:'Verified'})
- await post(candidate.request,'profile',{slug:'candidate-test',name:'Candidate Test',country:'Nigeria',location:'Lagos',years:'3',skills:'React',public:'on'})
+ await post(candidate.request,'profile',{slug:'candidate-test',name:'Candidate Test',country:'Nigeria',location:'Lagos',years:'3',skills:'React',career_role:'software',public:'on'})
  const nextYear=new Date(Date.now()+365*86400000).toISOString().slice(0,10)
  await post(recruiter.request,'job',{title:'Isolated test developer',detail:'Testing only',location:'Lagos',industry:'Technology',work:'Remote',kind:'Full-time',level:'Intermediate',skills:'React',min:'100000',max:'200000',currency:'NGN',expires:nextYear})
  const job=connection.prepare('SELECT id FROM jobs WHERE company=?').get(company.id) as {id:string}
@@ -131,4 +131,25 @@ test('Verified hiring, proposals, milestones, messaging and administration',asyn
  await expect(candidatePage.getByText('Test review',{exact:false})).toBeVisible()
  connection.close()
  await Promise.all([recruiter.context.close(),candidate.context.close(),operator.context.close()])
+})
+
+test('Role-specific assessments require sign-in and match the member profile',async({page,browser})=>{
+ await page.goto('/assessments')
+ await expect(page).toHaveURL(/\/login/)
+ const professional=await account(browser,'Finance Role')
+ const another=await account(browser,'Service Role')
+ for(const [member,role,name] of [[professional,'finance','Finance Role'],[another,'sales','Service Role']] as const){
+  await post(member.request,'profile',{name,slug:role+'-role',country:'Nigeria',career_role:role,years:'2'})
+ }
+ await post(professional.request,'start-assessment',{id:'javascript'},403)
+ await post(professional.request,'start-assessment',{id:'role-sales'},403)
+ const first=await post(professional.request,'start-assessment',{id:'role-finance'})
+ const second=await post(another.request,'start-assessment',{id:'role-sales'})
+ const financePage=await professional.context.newPage()
+ const servicePage=await another.context.newPage()
+ await financePage.goto(first.href)
+ await servicePage.goto(second.href)
+ await expect(financePage.getByText(/monthly reconciliation/)).toBeVisible()
+ await expect(servicePage.getByText(/unexpected charge/)).toBeVisible()
+ await Promise.all([professional.context.close(),another.context.close()])
 })

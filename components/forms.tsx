@@ -1,5 +1,5 @@
 'use client'
-import { useState, useRef, type ReactNode, type FormEvent } from 'react'
+import { useState, useRef, useEffect, type ReactNode, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, Copy, Download, LoaderCircle, Mic, Moon, Pause, Sun, Volume2 } from 'lucide-react'
 
@@ -99,4 +99,15 @@ export function VoiceAnswer({prompt}:{prompt:string}){
     {message&&<p className="notice" role="status">{message}</p>}
     <label>Your answer or transcript<textarea name="answer" required rows={5} value={answer} onChange={e=>setAnswer(e.target.value)} maxLength={3000}/></label>
   </>
+}
+
+export function RefreshOnFocus(){
+ const router=useRouter()
+ useEffect(()=>{
+  const refresh=()=>{if(document.visibilityState==='visible')router.refresh()}
+  const timer=setInterval(refresh,90000)
+  window.addEventListener('focus',refresh)
+  return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh)}
+ },[router])
+ return null
 }

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound,redirect } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
+import { scheduleJobRefresh } from '@/lib/job-feeds'
 import { current } from '@/lib/auth'
 import { Card, Footer, Header, Shell, Title } from '@/components/ui'
 import { Assessments,AuthPage,Career,Credentials,Dashboard,Notifications,Plans,ProfileEditor,Security } from '@/components/workspace'
@@ -9,7 +10,7 @@ import { Contracts,Marketplace,Messages } from '@/components/marketplace'
 import { Admin } from '@/components/admin'
 
 const sections=['login','register','recover','dashboard','workspace-profile','assessments','credentials','jobs','applications','marketplace','contracts','employer','talent','messages','notifications','career','billing','security','admin','verify','privacy','terms','contact']
-const open=['assessments','jobs','marketplace','employer','verify','privacy','terms','contact','login','register','recover']
+const open=['jobs','marketplace','employer','verify','privacy','terms','contact','login','register','recover']
 export default async function Section({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Query>}){
  const [{section},query,user]=await Promise.all([params,searchParams,current()])
  if(!sections.includes(section))notFound()
@@ -22,9 +23,9 @@ export default async function Section({params,searchParams}:{params:Promise<{sec
   case 'workspace-profile':content=<ProfileEditor user={user!}/>;break
   case 'assessments':content=<Assessments user={user} filter={param(query,'type')}/>;break
   case 'credentials':content=<Credentials user={user!}/>;break
-  case 'jobs':content=<Jobs user={user} query={query}/>;break
+  case 'jobs':scheduleJobRefresh();content=<Jobs user={user} query={query}/>;break
   case 'applications':content=<Applications user={user!}/>;break
-  case 'marketplace':content=<Marketplace user={user} query={query}/>;break
+  case 'marketplace':scheduleJobRefresh();content=<Marketplace user={user} query={query}/>;break
   case 'contracts':content=<Contracts user={user!}/>;break
   case 'employer':content=<Employer user={user} query={query}/>;break
   case 'talent':content=<Talent user={user!} query={query}/>;break

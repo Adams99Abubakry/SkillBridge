@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowRight, BriefcaseBusiness, FolderKanban, MessageSquare, Search } from 'lucide-react'
-import { ActionForm } from './forms'
+import { RefreshOnFocus,ActionForm } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
 import { currency,param,type Query } from './opportunities'
 import { serverTime, row, rows,type RecordRow } from '@/lib/db'
@@ -18,10 +18,12 @@ export function Marketplace({user,query}:{user?:RecordRow;query:Query}){
  const q=param(query,'q')
  const category=param(query,'category')
  const list=rows("SELECT * FROM projects WHERE status='Open' AND deadline>=? AND (title LIKE ? OR skills LIKE ?) AND category LIKE ? ORDER BY created DESC LIMIT 50",new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos'}).format(new Date()),'%'+q+'%','%'+q+'%','%'+category+'%')
- return <><Title eyebrow="INDEPENDENT WORK" title="Freelance marketplace" description="Find a project, share a proposal and collaborate through milestones." action={user&&<Link className="btn primary" href="/marketplace?create=1">Post a project <ArrowRight size={16}/></Link>}/>
+ const external=rows("SELECT id,title,organization,location,kind FROM jobs WHERE active=1 AND source IS NOT NULL AND kind IN ('Contract','Freelance') AND (title LIKE ? OR skills LIKE ?) AND industry LIKE ? ORDER BY created DESC LIMIT 9",'%'+q+'%','%'+q+'%','%'+category+'%')
+ return <><RefreshOnFocus/><Title eyebrow="INDEPENDENT WORK" title="Freelance marketplace" description="Find a project, share a proposal and collaborate through milestones." action={user&&<Link className="btn primary" href="/marketplace?create=1">Post a project <ArrowRight size={16}/></Link>}/>
  {user&&param(query,'create')==='1'&&<Card title="Post a project"><ActionForm action="project" button="Publish project" reset><Field name="title" label="Project title" required/><Area name="detail" label="Project requirements" required/><div className="form-grid"><Field name="category" label="Category" required/><Field name="skills" label="Required skills" required/><Field name="budget" label="Budget" type="number" min={1} required/>{currency}<Field name="deadline" label="Deadline" type="date" required/></div></ActionForm></Card>}
  <Card><form method="get" className="search-line"><Field name="q" label="Search projects" value={q} placeholder="Project title or skill"/><Field name="category" label="Category" value={category}/><button className="btn primary"><Search size={16}/> Search</button></form></Card>
- {list.length?<div className="catalog-grid">{list.map(project=><Card icon={BriefcaseBusiness} key={project.id} title={project.title} description={project.category}><p>{money(project.budget,project.currency)} · {project.skills}</p><Link href={'/marketplace?id='+project.id} className="text-link">View project <ArrowRight size={16}/></Link></Card>)}</div>:<Card><Empty title="No open projects match your search"/></Card>}</>
+ <h2>Projects posted on SkillBridge</h2>{list.length?<div className="catalog-grid">{list.map(project=><Card icon={BriefcaseBusiness} key={project.id} title={project.title} description={project.category}><p>{money(project.budget,project.currency)} · {project.skills}</p><Link href={'/marketplace?id='+project.id} className="text-link">View project <ArrowRight size={16}/></Link></Card>)}</div>:<Card><Empty title="No open projects match your search"/></Card>}
+ <h2>External contract opportunities</h2>{external.length?<div className="catalog-grid">{external.map(item=><Card title={item.title} description={item.organization+' · '+item.location} key={item.id}><span className="status">{item.kind} · Official source</span><Link href={'/jobs?id='+item.id} className="text-link">View opportunity <ArrowRight size={16}/></Link></Card>)}</div>:<Card><Empty title="No external contract listings match your search"/></Card>}</>
 }
 export function Contracts({user}:{user:RecordRow}){
  const projects=rows('SELECT * FROM projects WHERE owner=? ORDER BY created DESC',user.id)

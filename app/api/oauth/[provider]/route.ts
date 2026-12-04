@@ -1,11 +1,14 @@
 import { NextRequest,NextResponse } from 'next/server'
 import * as oidc from 'openid-client'
-import { audit,id,row,run,transaction } from '@/lib/db'
+import { audit,id,row,run,transaction,withMutation } from '@/lib/db'
 import { createSession,limit,passwordHash,sessionCookie,token } from '@/lib/auth'
 import { catalogOnly } from '@/lib/hosting'
 import { config,oauthSettings } from '@/lib/oauth'
 export async function GET(request:NextRequest,{params}:{params:Promise<{provider:string}>}){
  const {provider}=await params
+ return withMutation(()=>oauth(request,provider)).catch(()=>new Response('Sign-in service unavailable',{status:503}))
+}
+async function oauth(request:NextRequest,provider:string){
  const settings=oauthSettings(provider)
  if(catalogOnly||!settings||!process.env.PUBLIC_APP_URL)return new Response('This sign-in provider is unavailable.',{status:404})
  const publicUrl=new URL(process.env.PUBLIC_APP_URL)

@@ -1,10 +1,10 @@
 # SkillBridge
 
-SkillBridge connects professional portfolios, demonstrated skills, verified credentials, genuine jobs and freelance work. The app supports Nigeria-first profile defaults and NGN pricing.
+SkillBridge connects role-based skills assessments, professional portfolios, verifiable credentials, job discovery, and freelance work. It starts with Nigeria-first profiles and NGN pricing.
 
-## Run the full application
+## Run the full app
 
-Requires Node.js 24+ and a host with persistent disk. Optional PDF text extraction uses Poppler's `pdftotext` binary.
+Requires Node.js 24+. A standalone host needs persistent disk. Optional PDF extraction uses Poppler's `pdftotext` binary.
 
 ```sh
 npm ci
@@ -12,30 +12,27 @@ npm run build
 npm run serve
 ```
 
-The launcher starts the Next.js server, fetches the checksum-pinned local Qwen2.5 model when needed, starts an internal inference server, and refreshes official employer listings on startup and every six hours. The app listens on port 3000 by default. Users access AI through the application without installing a model. For development, run `npm run dev` and optionally run `npm run ai` separately with the AI settings from `.env.example`. For administration, create a regular account then run `npm run admin:grant -- <account-email>` against the application's data directory.
+The launcher starts Next.js, checks official job feeds every 15 minutes, and starts a local Qwen2.5 inference service. The model downloads with a pinned checksum. Users access AI through the application. A separate OpenAI-compatible `AI_BASE_URL` and `AI_MODEL` can host inference instead. Without an AI host, interview practice uses answer-dependent follow-ups and the career assistant uses profile-based guidance.
 
-The production server requires a canonical HTTPS origin in `PUBLIC_APP_URL` for signed provider callbacks and shareable credential URLs. Use a single application host for SQLite with a persistent data directory and backups. A dedicated model host is supported through an OpenAI-compatible `AI_BASE_URL`. Put a remote model behind private networking or authenticated HTTPS. Without a model, interviews use documented turn-based rules and career guidance uses profile evidence.
+## Vercel deployment
 
-## Vercel preview
+Vercel uses the existing private Blob store for this pilot. An application-encrypted SQLite snapshot holds relational state. Writes conditionally replace the object using its ETag. Separate state paths isolate production and preview. Private resume files have separate object keys and authorization checks. Keep the server-side `SKILLBRIDGE_STATE_KEY` available for backups and restores. Losing it makes the stored database unreadable.
 
-The Vercel build serves a read-only catalog using a snapshot of official employer listings. Refresh the snapshot with `npm run sync:jobs -- --snapshot` before deploying an updated catalog. User writes and payment callbacks return 503 in this mode. The preview uses Vercel Deployment Protection. Production use on Vercel needs a persistent database adapter, private file storage and a reachable AI service. Ephemeral function storage is unsuitable for accounts and resumes.
+Vercel Cron checks official opportunity feeds daily. Job and marketplace visits can start a background refresh once the previous check is at least 15 minutes old. Direct projects and verified-employer listings appear as soon as they are published. External coverage depends on the approved sources in `lib/job-feeds.ts` and when each employer publishes changes. To regenerate the catalog snapshot, run `npm run sync:jobs -- --snapshot`.
 
-## Verification
+The hosted store is scoped to pilot traffic and has a 32 MB database limit. Higher write concurrency, larger datasets, PostgreSQL RLS, and automated backups require a managed relational database. The hosted deployment uses browser speech services and profile-based interview and career guidance until it has an AI endpoint.
 
-```sh
-npm run lint
-npm run typecheck
-npm test
-npm run build
-```
+## Accounts and roles
 
-The Playwright suite uses an isolated SQLite database and Chromium. Set `CHROMIUM_PATH` if Chromium is installed elsewhere. It exercises registration and code recovery, session invalidation, public profile consent, resume authorization, quiz scoring and QR verification, interview submission, job applications, talent search, proposals, contracts, messaging, admin access, and payment webhook signature rejection.
+Register with a password, save the one-use recovery code, and select a target field on your profile. Assessments require an account. The catalog is assigned by career field, with randomized quiz questions and varied case scenarios. Written, practical and interview assessments require human review. The career profile and job filters influence job ranking. Verified credentials reflect completed assessments, while declared profile skills remain separate.
 
-## Data and providers
+On the standalone host, an operator can grant the initial admin role with `npm run admin:grant -- <account-email>`. Hosted admin bootstrap requires an operator with access to the deployment state.
 
-- The schema in `lib/schema.sql` defines relational keys, constraints, indexes and storage. SQLite access is authorized by the application. It does not provide PostgreSQL RLS.
-- Employer jobs come from official Greenhouse boards. The sync records verification timestamps and deactivates listings that are removed from a successfully fetched board. Imported application links open the official listing without recording a SkillBridge application.
-- OAuth is enabled only when Google or LinkedIn client credentials and `PUBLIC_APP_URL` are set. The callback is `/api/oauth/<provider>`. Account recovery works with a one-time recovery code. Transactional email is not configured.
-- Paystack supports one-time NGN plan checkout when configured. Register `/api/paystack/webhook` with Paystack. The backend checks the signature and re-verifies amount, reference, currency and status with Paystack before activating a plan. Marketplace escrow, payouts and Stripe are outside this implementation.
-- The uploaded resume backend can use project-scoped private Vercel Blob when `BLOB_READ_WRITE_TOKEN` is present on a full-stack host. Resume files are private and limited to supported file signatures and 5 MB. PDF text extraction is optional and never publishes anything. Add a managed malware scanner before accepting production uploads at scale.
-- Interviews use consent-based browser transcription and speech playback where supported. Submitted transcripts are persisted; SkillBridge does not store audio. Written, practical and interview assessments route to a human reviewer. No untrusted code is executed.
+## Provider details
+
+- Google and LinkedIn buttons appear when client credentials are configured. Provider callbacks use `/api/oauth/<provider>`. Email/password and recovery codes work independently. Transactional email has no connected provider.
+- Paystack can support verified one-time NGN plan payments when configured. The webhook re-verifies amount, reference, status and currency. Escrow, payouts and Stripe are outside this implementation.
+- Resumes are private, limited to 5 MB, and verified by file signature. The app never publishes extracted material. Scale-up requires a managed file scanner.
+- Speech recognition requires consent. The app saves submitted text and leaves audio processing to the browser. The interview can also be completed entirely by typing.
+
+Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` to verify the app. Tests run against isolated data and Chromium, configured with `CHROMIUM_PATH` if necessary.

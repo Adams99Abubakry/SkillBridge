@@ -2,30 +2,44 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { catalogOnly } from './hosting'
+import { blobDatabase,catalogOnly } from './hosting'
+import { hydrateState,mutateState,stateDatabase } from './state-store'
+import { careerCases } from './careers'
 import { catalog } from './catalog'
 
 type Row = Record<string, string | number | null>
 export type RecordRow = Row & Record<string,string>
 const directory = process.env.SKILLBRIDGE_DATA_DIR || join(process.cwd(),'data')
 const scope = globalThis as typeof globalThis & {skillbridgeDb?:DatabaseSync}
-function database(){
-  if(scope.skillbridgeDb) return scope.skillbridgeDb
-  if(!catalogOnly)mkdirSync(directory,{recursive:true,mode:0o700})
-  const db = new DatabaseSync(catalogOnly?':memory:':join(directory,'skillbridge.sqlite'))
+function initialize(db:DatabaseSync){
   db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;')
   db.exec(readFileSync(join(process.cwd(),'lib/schema.sql'),'utf8'))
-  const insert = db.prepare('INSERT OR IGNORE INTO templates VALUES(?,?,?,?,?,?,?,?)')
-  for(const t of catalog) insert.run(t.id,t.skill,t.level,t.format,t.title,t.detail,JSON.stringify(t.questions),t.duration)
-  if(catalogOnly){
-    const official=JSON.parse(readFileSync(join(process.cwd(),'content/official-jobs.json'),'utf8')) as Array<Record<string,SQLInputValue>>
+  if(!db.prepare('PRAGMA table_info(profiles)').all().some(column=>column.name==='career_role'))db.exec("ALTER TABLE profiles ADD COLUMN career_role TEXT NOT NULL DEFAULT ''")
+  const insert = db.prepare('INSERT INTO templates VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,detail=excluded.detail,questions=excluded.questions')
+  const official=process.env.VERCEL==='1'?JSON.parse(readFileSync(join(process.cwd(),'content/official-jobs.json'),'utf8')) as Array<Record<string,SQLInputValue>>:[]
+  db.exec('BEGIN')
+  for(const t of [...catalog,...careerCases()])insert.run(t.id,t.skill,t.level,t.format,t.title,t.detail,JSON.stringify(t.questions),t.duration)
+  if(official.length&&!db.prepare('SELECT id FROM jobs WHERE source IS NOT NULL LIMIT 1').get()){
     const fields=['id','organization','title','detail','location','work','kind','level','skills','industry','source','url','checked','created']
-    const listing=db.prepare('INSERT INTO jobs('+fields.join(',')+') VALUES('+fields.map(()=>'?').join(',')+')')
-    db.exec('BEGIN')
+    const listing=db.prepare('INSERT OR IGNORE INTO jobs('+fields.join(',')+') VALUES('+fields.map(()=>'?').join(',')+')')
     for(const item of official)listing.run(...fields.map(key=>item[key]))
-    db.exec('COMMIT')
   }
-  scope.skillbridgeDb = db
+  db.exec('COMMIT')
+}
+export const ready=(force=false)=>hydrateState(initialize,force)
+export const withMutation=<T>(callback:()=>Promise<T>)=>mutateState(initialize,callback)
+export {StateConflict} from './state-store'
+function database(){
+  if(blobDatabase){
+    const state=stateDatabase()
+    if(!state)throw new Error('Hosted state has not been loaded')
+    return state
+  }
+  if(scope.skillbridgeDb)return scope.skillbridgeDb
+  if(!catalogOnly)mkdirSync(directory,{recursive:true,mode:0o700})
+  const db=new DatabaseSync(catalogOnly?':memory:':join(directory,'skillbridge.sqlite'))
+  initialize(db)
+  scope.skillbridgeDb=db
   return db
 }
 export const rows = (sql:string,...args:SQLInputValue[])=>database().prepare(sql).all(...args) as unknown as RecordRow[]

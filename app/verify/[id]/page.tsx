@@ -4,9 +4,10 @@ import QRCode from 'qrcode'
 import { headers } from 'next/headers'
 import { BadgeCheck, ShieldAlert } from 'lucide-react'
 import { Card, date, Footer, Header, Title } from '@/components/ui'
-import { row } from '@/lib/db'
+import { ready,row } from '@/lib/db'
 export default async function Verify({params}:{params:Promise<{id:string}>}){
  const [{id},head]=await Promise.all([params,headers()])
+ await ready()
  const record=row('SELECT id,name,skill,level,score,issued,revoked FROM credentials WHERE id=?',id)
  const origin=process.env.PUBLIC_APP_URL||((head.get('x-forwarded-proto')==='https'?'https':'http')+'://'+(head.get('x-forwarded-host')||head.get('host')||'localhost:3000'))
  const link=origin.replace(/\/$/,'')+'/verify/'+encodeURIComponent(id)

@@ -3,7 +3,7 @@ import {getLlama,LlamaChatSession} from 'node-llama-cpp'
 import {resolve} from 'node:path'
 const llama=await getLlama({gpu:false})
 const model=await llama.loadModel({modelPath:resolve(process.env.SKILLBRIDGE_MODEL || 'data/models/qwen2.5.gguf')})
-const context=await model.createContext({contextSize:4096,threads:4})
+const context=await model.createContext({contextSize:2048,threads:2})
 const sequence=context.getSequence()
 let queue=Promise.resolve()
 createServer(async(request,response)=>{

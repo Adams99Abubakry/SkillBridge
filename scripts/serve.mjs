@@ -16,7 +16,7 @@ const modelEndpoint=process.env.AI_BASE_URL || 'http://127.0.0.1:'+(process.env.
 if(!process.env.AI_BASE_URL)start(['run','ai'])
 const refresh=()=>start(['run','sync:jobs'],{NODE_USE_ENV_PROXY:process.env.NODE_USE_ENV_PROXY||'1'})
 refresh()
-const interval=setInterval(refresh,6*60*60*1000)
+const interval=setInterval(refresh,15*60*1000)
 const web=start(['run','start','--','--hostname','0.0.0.0','--port',process.env.PORT||'3000'],{
  AI_BASE_URL:modelEndpoint,AI_MODEL:process.env.AI_MODEL || 'qwen2.5',
  SKILLBRIDGE_DATA_DIR:resolve(process.env.SKILLBRIDGE_DATA_DIR || 'data')

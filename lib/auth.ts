@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { catalogOnly } from './hosting'
-import { digest, row, run, transaction } from './db'
+import { digest, ready, row, run, transaction } from './db'
 
 const derive = promisify(scrypt)
 export const sessionCookie = 'sb_session'
@@ -21,6 +21,7 @@ export async function matches(password:string,stored?:string){
 export async function current(){
   if(catalogOnly)return undefined
   const cookie=(await cookies()).get(sessionCookie)?.value
+  await ready(Boolean(cookie))
   if(!cookie) return undefined
   return row(`SELECT p.*,u.email,u.role,s.token AS session FROM sessions s JOIN users u ON u.id=s.user_id
     JOIN profiles p ON p.id=u.id WHERE s.token=? AND s.expiry>?`,digest(cookie),Date.now())
