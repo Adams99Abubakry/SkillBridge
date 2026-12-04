@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync,backup } from 'node:sqlite'
 import { brotliCompressSync,brotliDecompressSync } from 'node:zlib'
-import { BlobPreconditionFailedError, BlobError, get, put } from '@vercel/blob'
+import { BlobPreconditionFailedError, BlobNotFoundError, BlobError, get, head, put } from '@vercel/blob'
 import { blobDatabase } from './hosting'
 
 const format='SB01'
@@ -47,9 +47,24 @@ function workspace(bytes?:Buffer){
 async function load(etag?:string){
  const result=await get(pathname,{access:'private',useCache:false,ifNoneMatch:etag})
  if(!result)return {etag:undefined,bytes:undefined}
- if(result.statusCode===304)return {etag:result.blob.etag,bytes:undefined}
+ if(result.statusCode===304)return {etag:result.blob.etag||etag,bytes:undefined}
  if(!result.stream)throw new Error('Missing database snapshot')
  return {etag:result.blob.etag,bytes:open(Buffer.from(await new Response(result.stream).arrayBuffer()))}
+}
+function normalizeEtag(value:string){
+ return value.trim().replace(/^W\//,'').replace(/^"|"$/g,'')
+}
+async function loadForWrite(){
+ for(let attempt=0;attempt<3;attempt++){
+  const current=await head(pathname).catch(error=>{
+   if(error instanceof BlobNotFoundError)return null
+   throw error
+  })
+  if(!current)return {etag:undefined,bytes:undefined}
+  const version=await load()
+  if(version.etag&&normalizeEtag(version.etag)===normalizeEtag(current.etag))return {etag:current.etag,bytes:version.bytes}
+ }
+ throw new StateConflict('The database changed while it was being read')
 }
 export function stateDatabase(){
  return active.getStore()||cached?.db
@@ -74,7 +89,7 @@ export async function hydrateState(initialize:(db:DatabaseSync)=>void,force=fals
 
 export async function mutateState<T>(initialize:(db:DatabaseSync)=>void,callback:()=>Promise<T>){
  if(!blobDatabase||active.getStore())return callback()
- const latest=await load()
+ const latest=await loadForWrite()
  const working=workspace(latest.bytes)
  try{
   initialize(working.db)
@@ -89,7 +104,7 @@ export async function mutateState<T>(initialize:(db:DatabaseSync)=>void,callback
   try{
    await put(pathname,seal(bytes),{
     access:'private',contentType:'application/octet-stream',addRandomSuffix:false,cacheControlMaxAge:60,
-    ...(latest.etag?{ifMatch:latest.etag}:{allowOverwrite:false}),
+    ...(latest.etag?{ifMatch:latest.etag,allowOverwrite:true}:{allowOverwrite:false}),
    })
   }catch(error){
    if(error instanceof BlobPreconditionFailedError||(error instanceof BlobError&&/already exists|overwrite/i.test(error.message)))throw new StateConflict('A concurrent change was saved first')
