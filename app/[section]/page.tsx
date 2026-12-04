@@ -1,0 +1,44 @@
+import Link from 'next/link'
+import { notFound,redirect } from 'next/navigation'
+import { ArrowRight } from 'lucide-react'
+import { current } from '@/lib/auth'
+import { Card, Footer, Header, Shell, Title } from '@/components/ui'
+import { Assessments,AuthPage,Career,Credentials,Dashboard,Notifications,Plans,ProfileEditor,Security } from '@/components/workspace'
+import { Applications,Employer,Jobs,Talent,param,type Query } from '@/components/opportunities'
+import { Contracts,Marketplace,Messages } from '@/components/marketplace'
+import { Admin } from '@/components/admin'
+
+const sections=['login','register','recover','dashboard','workspace-profile','assessments','credentials','jobs','applications','marketplace','contracts','employer','talent','messages','notifications','career','billing','security','admin','verify','privacy','terms','contact']
+const open=['assessments','jobs','marketplace','employer','verify','privacy','terms','contact','login','register','recover']
+export default async function Section({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Query>}){
+ const [{section},query,user]=await Promise.all([params,searchParams,current()])
+ if(!sections.includes(section))notFound()
+ if(section==='verify'&&param(query,'id'))redirect('/verify/'+encodeURIComponent(param(query,'id')))
+ if(!open.includes(section)&&!user)redirect('/login')
+ let content
+ switch(section){
+  case 'login':case 'register':case 'recover':return <><Header signed={Boolean(user)}/><main id="main"><AuthPage mode={section} oauthFailed={param(query,'oauth')==='failed'}/></main><Footer/></>
+  case 'dashboard':content=<Dashboard user={user!}/>;break
+  case 'workspace-profile':content=<ProfileEditor user={user!}/>;break
+  case 'assessments':content=<Assessments user={user} filter={param(query,'type')}/>;break
+  case 'credentials':content=<Credentials user={user!}/>;break
+  case 'jobs':content=<Jobs user={user} query={query}/>;break
+  case 'applications':content=<Applications user={user!}/>;break
+  case 'marketplace':content=<Marketplace user={user} query={query}/>;break
+  case 'contracts':content=<Contracts user={user!}/>;break
+  case 'employer':content=<Employer user={user} query={query}/>;break
+  case 'talent':content=<Talent user={user!} query={query}/>;break
+  case 'messages':content=<Messages user={user!} query={query}/>;break
+  case 'notifications':content=<Notifications user={user!}/>;break
+  case 'career':content=<Career/>;break
+  case 'billing':content=<Plans user={user!}/>;break
+  case 'security':content=<Security user={user!}/>;break
+  case 'admin':content=<Admin user={user!}/>;break
+  case 'verify':content=<><Title title="Verify a credential" description="Enter the ID printed on a SkillBridge credential."/><Card><form method="get" className="search-line"><label>Credential ID<input name="id" required maxLength={75} placeholder="Paste a credential ID"/></label><button className="btn primary">Verify <ArrowRight size={16}/></button></form></Card></>;break
+  case 'privacy':content=<><Title title="Privacy"/><Card title="Your professional data"><p>You control whether your profile is published. Public profiles display professional details you save, including portfolio and education entries. Issued credentials are publicly verifiable by ID and include the name and skill associated with the credential.</p><p>Resumes are private and available to a verified employer when you attach one to an application with that employer. Transcripts and assessment answers are accessible to you and authorized reviewers. If you enable speech recognition, your browser may send audio to its speech service. SkillBridge stores submitted text.</p><Link className="text-link" href="/contact">Contact and data requests <ArrowRight size={16}/></Link></Card></>;break
+  case 'terms':content=<><Title title="Terms of use"/><Card title="Using SkillBridge"><p>Submit accurate information and only upload material you have permission to share. Practice assessment scores reflect work submitted in a specific assessment. Confirm the terms and eligibility of external opportunities directly with the employer.</p><p>Marketplace payments are arranged separately from SkillBridge. Report contract issues from the contract page.</p></Card></>;break
+  default:content=<><Title title="Contact" description="Find the right place to report an issue or request a review."/><div className="columns"><Card title="Assessment appeals"><Link className="text-link" href="/assessments">Open your assessment history <ArrowRight size={16}/></Link></Card><Card title="Marketplace disputes"><Link className="text-link" href="/contracts">Find your contract <ArrowRight size={16}/></Link></Card></div></>
+ }
+ if(user&&!['privacy','terms','contact','verify'].includes(section))return <Shell user={user} active={section}>{content}</Shell>
+ return <><Header signed={Boolean(user)}/><main id="main" className="wrap public-content">{content}</main><Footer/></>
+}
