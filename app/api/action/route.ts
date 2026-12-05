@@ -62,7 +62,7 @@ export async function POST(request:NextRequest){
           await new Promise(resolve=>setTimeout(resolve,100*(attempt+1)))
         }
       }
-      try{return ok('Identity status checked.',undefined,{verification:await syncDiditDecision(active.session_id)})}
+      try{return response({message:'Identity status checked.',verification:await syncDiditDecision(active.session_id)})}
       catch(error){
         if(error instanceof StateConflict)throw error
         console.error('Didit status check failed',error instanceof DiditError?error.code:error instanceof Error?error.name:'unknown')
