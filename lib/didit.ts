@@ -3,6 +3,26 @@ import { audit,notify,row,run,transaction,withMutation } from './db'
 import { catalogOnly } from './hosting'
 
 const url='https://verification.didit.me/v3/session/'
+
+export class DiditError extends Error {
+ constructor(readonly code:string,readonly publicMessage:string){super(publicMessage)}
+}
+
+export function diditRequestError(status:number,body:unknown){
+ const data=body&&typeof body==='object'?body as Record<string,unknown>:{}
+ const detail=typeof data.detail==='string'?data.detail:''
+ if(status===401)return new DiditError('invalid_key','Didit rejected the Live API key. Check the Production key in Vercel.')
+ if(status===403)return new DiditError('permission_denied','Didit denied access. Confirm the key and workflow belong to the same Live application and the key can create sessions.')
+ if(status===429)return new DiditError('rate_limited','Didit is receiving too many requests. Wait a moment and try again.')
+ if(status===400){
+  if(data.workflow_id)return new DiditError('invalid_workflow','Didit could not find this workflow. Use the ID of the published Live Basic KYC workflow.')
+  if(data.callback)return new DiditError('invalid_callback','Didit rejected the return URL. Allow the SkillBridge production domain in the Didit application settings.')
+  if(/credit|balance|top up/i.test(detail))return new DiditError('credits','Didit reported insufficient live credit.')
+  if(data.portrait_image)return new DiditError('missing_portrait','This Didit workflow expects a stored face photo. Use Live Basic KYC with ID Verification before Face Match.')
+  if(data.vendor_data)return new DiditError('session_rejected','Didit could not start a verification for this account.')
+ }
+ return new DiditError('http_'+status,'The identity service could not start verification. Try again later.')
+}
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const approved=(value:unknown)=>typeof value==='string'&&value.toLowerCase()==='approved'
 const nameKey=(value:string)=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
@@ -29,7 +49,7 @@ export function evaluateIdentity(decision:Decision,expected:{session:string;owne
 }
 
 async function request(path:string,body?:object){
- const key=process.env.DIDIT_API_KEY
+ const key=process.env.DIDIT_API_KEY?.trim()
  if(!key)throw new Error('Identity provider unavailable')
  const response=await fetch(url+path,{
   method:body?'POST':'GET',
@@ -37,17 +57,18 @@ async function request(path:string,body?:object){
   ...(body?{body:JSON.stringify(body)}:{}),
   cache:'no-store',signal:AbortSignal.timeout(12000),
  })
- if(!response.ok)throw new Error('Identity service returned HTTP '+response.status)
+ if(!response.ok)throw diditRequestError(response.status,await response.json().catch(()=>null))
  return response.json()
 }
 
 export async function startDidit(owner:string,name:string){
- const workflow=process.env.DIDIT_WORKFLOW_ID
+ const workflow=process.env.DIDIT_WORKFLOW_ID?.trim()
+ if(!workflow||!uuid.test(workflow))throw new DiditError('workflow_format','The Live workflow ID in Vercel must be a workflow UUID.')
  const callback=new URL('/identity',process.env.PUBLIC_APP_URL)
  const result=await request('',{workflow_id:workflow,vendor_data:owner,callback:callback.href})
- if(typeof result.session_id!=='string'||!uuid.test(result.session_id)||result.session_kind!=='user'||result.workflow_id!==workflow||result.vendor_data!==owner)throw new Error('Invalid identity session')
+ if(typeof result.session_id!=='string'||!uuid.test(result.session_id)||(result.session_kind!=null&&result.session_kind!=='user')||(result.workflow_id!=null&&result.workflow_id!==workflow)||(result.vendor_data!=null&&result.vendor_data!==owner))throw new DiditError('invalid_session','Didit returned an unexpected session. Check that the workflow is for identity verification.')
  const hosted=new URL(result.url)
- if(hosted.protocol!=='https:'||hosted.hostname!=='verify.didit.me'||hosted.username||hosted.password)throw new Error('Invalid identity session URL')
+ if(hosted.protocol!=='https:'||hosted.hostname!=='verify.didit.me'||hosted.username||hosted.password)throw new DiditError('invalid_hosted_url','Didit returned an unsupported verification URL.')
  run(`INSERT INTO identity_provider_sessions(owner,session_id,name,status,reason,changed) VALUES(?,?,?,'pending',NULL,?)
       ON CONFLICT(owner) DO UPDATE SET session_id=excluded.session_id,name=excluded.name,
       status=CASE WHEN identity_provider_sessions.name=excluded.name AND identity_provider_sessions.status='verified' THEN 'verified' ELSE 'pending' END,
@@ -63,7 +84,7 @@ export async function refreshDidit(sessionId:string){
   WHERE s.session_id=? AND s.status<>'withdrawn'`,sessionId)
  if(!expected||expected.name!==expected.profile_name)return
  const review=evaluateIdentity(await request(sessionId+'/decision/'),{
-  session:sessionId,owner:expected.owner,workflow:process.env.DIDIT_WORKFLOW_ID||'',name:expected.name,
+  session:sessionId,owner:expected.owner,workflow:process.env.DIDIT_WORKFLOW_ID?.trim()||'',name:expected.name,
  })
  // Restarted checks and profile changes must invalidate in-flight decisions.
  transaction(()=>{

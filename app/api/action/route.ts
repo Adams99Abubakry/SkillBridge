@@ -1,6 +1,6 @@
 import { canUseAdminInvite,redeemAdminInvite,reservedAdminEmail } from '@/lib/admin-invite'
 import { BodyTooLarge,boundedBody } from '@/lib/request-body'
-import { diditEnabled,providerSession,refreshDidit,startDidit } from '@/lib/didit'
+import { DiditError,diditEnabled,providerSession,refreshDidit,startDidit } from '@/lib/didit'
 import { randomInt } from 'node:crypto'
 import { identityCheck,identityStatus,awaitingIdentityReview,identityDocuments,identityReasons,IDENTITY_RETENTION_DAYS,reviewerAvailable } from '@/lib/identity'
 import { discardIdentityEvidence,storeIdentityEvidence,verifiedImage } from '@/lib/identity-files'
@@ -165,7 +165,10 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       check(!identityStatus(user.id).face,'Your ID and face are already verified.',409)
       check(limit('identity-provider:'+user.id,4,3600000),'Too many verification attempts. Try again in an hour.',429)
       try{return ok('Opening secure verification.',undefined,{external:await startDidit(user.id,user.name)})}
-      catch{throw new ActionError('Could not start the identity service. Try again later.',503)}
+      catch(error){
+        console.error('Didit verification start failed',error instanceof DiditError?error.code:error instanceof Error?error.name:'unknown')
+        throw new ActionError(error instanceof DiditError?error.publicMessage:'Could not start the identity service. Try again later.',503)
+      }
     }
     if(action==='identity-challenge'||action==='identity-submit'){
       check(reviewerAvailable(user.id),'Identity verification is unavailable while no reviewer is assigned.',503)
