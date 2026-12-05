@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 export function InstantIdentityStatus(){
  const router=useRouter()
+ const [checking,setChecking]=useState(true)
  useEffect(()=>{
   let attempts=0
   let cancelled=false
@@ -18,13 +19,14 @@ export function InstantIdentityStatus(){
     })
     const result=await response.json()
     if(cancelled)return
-    if(response.ok&&result.verification&&result.verification!=='pending'){router.refresh();return}
-    if(response.status===401||response.status===404)return
+    if(response.ok&&result.verification&&result.verification!=='pending'){setChecking(false);router.refresh();return}
+    if(response.status===401||response.status===404){setChecking(false);return}
    }catch{if(cancelled)return}
-   if(++attempts<9)timer=setTimeout(poll,3500)
+   if(++attempts<6)timer=setTimeout(poll,5000)
+   else setChecking(false)
   }
   void poll()
   return ()=>{cancelled=true;clearTimeout(timer);controller?.abort()}
  },[router])
- return <p className="muted" role="status">Checking the identity service for your result…</p>
+ return checking?<p className="muted" role="status">Checking the identity service for your result…</p>:null
 }

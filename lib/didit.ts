@@ -1,5 +1,5 @@
 import { createHmac,timingSafeEqual } from 'node:crypto'
-import { audit,notify,row,run,transaction,withMutation } from './db'
+import { audit,notify,ready,row,run,StateConflict,transaction,withMutation } from './db'
 import { catalogOnly } from './hosting'
 
 const url='https://verification.didit.me/v3/session/'
@@ -25,11 +25,13 @@ export function diditRequestError(status:number,body:unknown){
 }
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const approved=(value:unknown)=>typeof value==='string'&&value.toLowerCase()==='approved'
-const nameKey=(value:string)=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
+// Require every name component, while allowing document surname-first ordering.
+const nameKey=(value:string)=>value.normalize('NFKC').toLowerCase()
+ .replace(/[‘’]/g,"'").replace(/[‐‑]/g,'-').trim().split(/[\s,]+/).sort().join(' ')
 export const diditEnabled=()=>!catalogOnly&&Boolean(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.PUBLIC_APP_URL)
 export const providerSession=(owner:string)=>row('SELECT * FROM identity_provider_sessions WHERE owner=?',owner)
 
-type Step={status?:string;full_name?:string}
+type Step={status?:string;full_name?:string;first_name?:string;last_name?:string}
 type Decision={
  session_id?:string;vendor_data?:string;workflow_id?:string;session_kind?:string;status?:string;
  id_verifications?:Step[];liveness_checks?:Step[];face_matches?:Step[];
@@ -38,13 +40,19 @@ export function evaluateIdentity(decision:Decision,expected:{session:string;owne
  if(decision.session_id!==expected.session||decision.vendor_data!==expected.owner||decision.workflow_id!==expected.workflow||decision.session_kind!=='user')throw new Error('Identity decision does not match the application session')
  const status=decision.status?.toLowerCase()
  const finished=['declined','expired','abandoned','kyc expired','approved'].includes(status||'')
- const id=decision.id_verifications?.find(step=>approved(step.status)&&typeof step.full_name==='string'&&nameKey(step.full_name)===nameKey(expected.name))
- if(id&&status!=='kyc expired'){
+ const approvedIDs=decision.id_verifications?.filter(step=>approved(step.status))??[]
+ const expectedName=nameKey(expected.name)
+ const id=expectedName&&approvedIDs.find(step=>{
+  const name=step.full_name?.trim()||
+   (step.first_name?.trim()&&step.last_name?.trim()?step.first_name+' '+step.last_name:'')
+  return name&&nameKey(name)===expectedName
+ })
+ if(id&&!['declined','expired','abandoned','kyc expired'].includes(status||'')){
   const faceVerified=Boolean(decision.liveness_checks?.some(step=>approved(step.status))&&decision.face_matches?.some(step=>approved(step.status)))
   return {status:'verified',reason:null,faceVerified}
  }
  return finished
-  ?{status:'changes',reason:'The service did not approve a photo ID that matches the profile name.',faceVerified:false}
+  ?{status:'changes',reason:approvedIDs.length&&!id?'Enter your full name as it appears on your government ID.':'Didit did not approve this verification. Check your result or start a new check.',faceVerified:false}
   :{status:'pending',reason:null,faceVerified:false}
 }
 
@@ -65,7 +73,7 @@ export async function startDidit(owner:string,name:string){
  const workflow=process.env.DIDIT_WORKFLOW_ID?.trim()
  if(!workflow||!uuid.test(workflow))throw new DiditError('workflow_format','The Live workflow ID in Vercel must be a workflow UUID.')
  const callback=new URL('/identity',process.env.PUBLIC_APP_URL)
- const result=await request('',{workflow_id:workflow,vendor_data:owner,callback:callback.href})
+ const result=await request('',{workflow_id:workflow,vendor_data:owner,callback:callback.href,callback_method:'both'})
  if(typeof result.session_id!=='string'||!uuid.test(result.session_id)||(result.session_kind!=null&&result.session_kind!=='user')||(result.workflow_id!=null&&result.workflow_id!==workflow)||(result.vendor_data!=null&&result.vendor_data!==owner))throw new DiditError('invalid_session','Didit returned an unexpected session. Check that the workflow is for identity verification.')
  const hosted=new URL(result.url)
  if(hosted.protocol!=='https:'||hosted.hostname!=='verify.didit.me'||hosted.username||hosted.password)throw new DiditError('invalid_hosted_url','Didit returned an unsupported verification URL.')
@@ -80,6 +88,7 @@ export async function startDidit(owner:string,name:string){
 
 export async function refreshDidit(sessionId:string){
  if(!uuid.test(sessionId))return
+ await ready(true)
  const expected=row(`SELECT s.*,p.name AS profile_name FROM identity_provider_sessions s JOIN profiles p ON p.id=s.owner
   WHERE s.session_id=? AND s.status<>'withdrawn'`,sessionId)
  if(!expected||expected.name!==expected.profile_name)return
@@ -87,18 +96,19 @@ export async function refreshDidit(sessionId:string){
   session:sessionId,owner:expected.owner,workflow:process.env.DIDIT_WORKFLOW_ID?.trim()||'',name:expected.name,
  })
  // Restarted checks and profile changes must invalidate in-flight decisions.
- transaction(()=>{
+ await withMutation(async()=>transaction(()=>{
+  const previous=providerSession(expected.owner)
   const face=Number(review.faceVerified)
   const result=run(`UPDATE identity_provider_sessions SET status=?,face_verified=?,reason=?,changed=?
-   WHERE session_id=? AND status<>'withdrawn' AND (status<>? OR face_verified<>?)
-   AND NOT (status='verified' AND ?='pending') AND name=(SELECT name FROM profiles WHERE id=owner)`,
-   review.status,face,review.reason,Date.now(),sessionId,review.status,face,review.status)
+   WHERE session_id=? AND status<>'withdrawn' AND (status<>? OR face_verified<>? OR reason IS NOT ?)
+   AND NOT (status='verified' AND ?='pending') AND name=? AND name=(SELECT name FROM profiles WHERE id=owner)`,
+   review.status,face,review.reason,Date.now(),sessionId,review.status,face,review.reason,review.status,expected.name)
   if(result.changes){
    audit(null,'Automated identity result: '+review.status,sessionId)
-   if(review.status==='verified'&&expected.status!=='verified')notify(expected.owner,'Your photo ID was approved. Your public profile can now show a Verified User badge.','/identity')
-   else if(review.faceVerified&&!expected.face_verified)notify(expected.owner,'Your face verification is complete.','/identity')
+   if(review.status==='verified'&&previous?.status!=='verified')notify(expected.owner,'Your photo ID was approved. Your public profile can now show a Verified User badge.','/identity')
+   else if(review.faceVerified&&!previous?.face_verified)notify(expected.owner,'Your face verification is complete.','/identity')
   }
- })
+ }))
  return review.status
 }
 
@@ -111,6 +121,12 @@ export function verifyDiditWebhook(raw:Buffer,headers:Headers){
  return timingSafeEqual(digest,Buffer.from(signature,'hex'))
 }
 
-export async function applyDiditWebhook(sessionId:string) {
- return withMutation(()=>refreshDidit(sessionId))
+export async function syncDiditDecision(sessionId:string) {
+ for(let attempt=0;;attempt++){
+  try{return await refreshDidit(sessionId)}
+  catch(error){
+   if(!(error instanceof StateConflict)||attempt>=2)throw error
+   await new Promise(resolve=>setTimeout(resolve,100*(attempt+1)))
+  }
+ }
 }

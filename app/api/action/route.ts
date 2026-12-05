@@ -1,6 +1,6 @@
 import { canUseAdminInvite,redeemAdminInvite,reservedAdminEmail } from '@/lib/admin-invite'
 import { BodyTooLarge,boundedBody } from '@/lib/request-body'
-import { DiditError,diditEnabled,providerSession,refreshDidit,startDidit } from '@/lib/didit'
+import { syncDiditDecision,DiditError,diditEnabled,providerSession,startDidit } from '@/lib/didit'
 import { randomInt } from 'node:crypto'
 import { identityCheck,identityStatus,awaitingIdentityReview,identityDocuments,identityReasons,IDENTITY_RETENTION_DAYS,reviewerAvailable } from '@/lib/identity'
 import { discardIdentityEvidence,storeIdentityEvidence,verifiedImage } from '@/lib/identity-files'
@@ -47,7 +47,29 @@ export async function POST(request:NextRequest){
     const type=request.headers.get('content-type')||''
     check(/^application\/x-www-form-urlencoded(?:;|$)|^multipart\/form-data(?:;|$)/i.test(type),'Unsupported request format.',415)
     const form=await new Response(await boundedBody(request,6*1024*1024),{headers:{'Content-Type':type}}).formData()
-    const retries=['register','login','recover','profile','start-assessment','interview','logout','close-account'].includes(String(form.get('_action')))?2:0
+    if(form.get('_action')==='identity-instant-refresh'){
+      const user=await current()
+      check(user,'Sign in to continue.',401)
+      check(diditEnabled(),'Instant identity verification is awaiting provider setup.',503)
+      const active=providerSession(user.id)
+      check(active&&active.status!=='withdrawn','There is no identity session to check.',404)
+      for(let attempt=0;;attempt++){
+        try{
+          check(await withMutation(async()=>limit('identity-status:'+user.id,15,60000)),'Wait a moment before checking again.',429)
+          break
+        }catch(error){
+          if(!(error instanceof StateConflict)||attempt>=2)throw error
+          await new Promise(resolve=>setTimeout(resolve,100*(attempt+1)))
+        }
+      }
+      try{return ok('Identity status checked.',undefined,{verification:await syncDiditDecision(active.session_id)})}
+      catch(error){
+        if(error instanceof StateConflict)throw error
+        console.error('Didit status check failed',error instanceof DiditError?error.code:error instanceof Error?error.name:'unknown')
+        throw new ActionError('Could not confirm your result with Didit. Use Check verification status to try again.',503)
+      }
+    }
+    const retries=['register','login','recover','profile','start-assessment','interview','identity-instant-start','logout','close-account'].includes(String(form.get('_action')))?2:0
     for(let attempt=0;;attempt++){
       try{
         expiredIdentity=[]
@@ -153,15 +175,8 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       audit(user.id,'Session revoked',user.id)
       return ok('Session revoked.')
     }
-    if(action==='identity-instant-start'||action==='identity-instant-refresh'){
+    if(action==='identity-instant-start'){
       check(diditEnabled(),'Instant identity verification is awaiting provider setup.',503)
-      const active=providerSession(user.id)
-      if(action==='identity-instant-refresh'){
-        check(active&&active.status!=='withdrawn','There is no identity session to check.',404)
-        check(limit('identity-status:'+user.id,15,60000),'Wait a moment before checking again.',429)
-        try{return ok('Identity status checked.',undefined,{verification:await refreshDidit(active.session_id)})}
-        catch{throw new ActionError('The identity service is unavailable. Try again shortly.',503)}
-      }
       check(!identityStatus(user.id).face,'Your ID and face are already verified.',409)
       check(limit('identity-provider:'+user.id,4,3600000),'Too many verification attempts. Try again in an hour.',429)
       try{return ok('Opening secure verification.',undefined,{external:await startDidit(user.id,user.name)})}
