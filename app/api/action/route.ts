@@ -1,12 +1,12 @@
 import { canUseAdminInvite,redeemAdminInvite,reservedAdminEmail } from '@/lib/admin-invite'
 import { BodyTooLarge,boundedBody } from '@/lib/request-body'
-import { syncDiditDecision,DiditError,diditEnabled,providerSession,startDidit } from '@/lib/didit'
+import { recheckDidit,DiditError,diditEnabled,providerSession,startDidit } from '@/lib/didit'
 import { randomInt } from 'node:crypto'
 import { identityCheck,identityStatus,awaitingIdentityReview,identityDocuments,identityReasons,IDENTITY_RETENTION_DAYS,reviewerAvailable } from '@/lib/identity'
 import { discardIdentityEvidence,storeIdentityEvidence,verifiedImage } from '@/lib/identity-files'
 import { closingPrompt,interviewPrompt,interviewRubric,nextInterviewPrompt,type InterviewPrompt,type InterviewTurn } from '@/lib/interview'
 import { judgeAnswer } from '@/lib/interview-model'
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { current, createSession, limit, matches, passwordHash, sessionCookie, token } from '@/lib/auth'
 import { audit,digest,id,notify,row,run,rows,transaction,withMutation,StateConflict,type RecordRow } from '@/lib/db'
@@ -17,6 +17,8 @@ import { extractPdf } from '@/lib/resume'
 import { checkout,paystackEnabled,settle } from '@/lib/paystack'
 import { model } from '@/lib/ai'
 import { assignedTemplates,careers } from '@/lib/careers'
+import { emailSettings } from '@/lib/brevo'
+import { checkEmailCode,consumeEmailCode,deliverQueuedEmails,emailPurposes,issueEmailCode,type EmailPurpose } from '@/lib/email-delivery'
 
 export const runtime='nodejs'
 export const maxDuration=60
@@ -27,6 +29,10 @@ const emailSchema=z.email().max(254)
 const passSchema=z.string().min(12).max(128)
 const response=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}})
 const millis=()=>Date.now()
+const emailActions=new Set([
+ 'register','recover','password','rotate','interview','apply','application-status','proposal','award','milestone',
+ 'deliver','approve','complete','message','admin-company','admin-identity','admin-review','email-preferences',
+])
 const currencyFormat=(value:string)=>/^[A-Z]{3}$/.test(value)
 function setSession(request:NextRequest,result:NextResponse,value:string,maxAge=30*86400){
   result.cookies.set(sessionCookie,value,{httpOnly:true,sameSite:'lax',secure:process.env.VERCEL==='1'||request.nextUrl.protocol==='https:'||request.headers.get('x-forwarded-proto')==='https',path:'/',maxAge})
@@ -47,12 +53,27 @@ export async function POST(request:NextRequest){
     const type=request.headers.get('content-type')||''
     check(/^application\/x-www-form-urlencoded(?:;|$)|^multipart\/form-data(?:;|$)/i.test(type),'Unsupported request format.',415)
     const form=await new Response(await boundedBody(request,6*1024*1024),{headers:{'Content-Type':type}}).formData()
-    if(form.get('_action')==='identity-instant-refresh'){
+    const action=String(form.get('_action'))
+    if(action==='email-code'){
+      check(emailSettings(),'Email verification is not connected yet.',503)
+      const purpose=form.get('purpose') as EmailPurpose
+      check(emailPurposes.includes(purpose),'Choose a valid email code type.')
+      const address=emailSchema.safeParse(String(form.get('email')??'').trim().toLowerCase())
+      check(address.success,'Enter a valid email address.')
+      if(purpose==='verify'){
+        const user=await current()
+        check(user?.email===address.data,'Sign in to verify your email address.',401)
+      }
+      const ip=request.headers.get('x-real-ip')||request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||'local'
+      const result=await issueEmailCode(address.data,purpose,digest(ip))
+      check(result!=='limited','Wait at least one minute before requesting another code. Try again later if you reached the limit.',429)
+      check(result!=='unavailable','Email delivery is temporarily unavailable.',503)
+      return response({message:'If this address is eligible, a code will arrive shortly. Check your inbox and spam folder.'})
+    }
+    if(action==='identity-instant-refresh'){
       const user=await current()
       check(user,'Sign in to continue.',401)
       check(diditEnabled(),'Instant identity verification is awaiting provider setup.',503)
-      const active=providerSession(user.id)
-      check(active&&active.status!=='withdrawn','There is no identity session to check.',404)
       for(let attempt=0;;attempt++){
         try{
           check(await withMutation(async()=>limit('identity-status:'+user.id,15,60000)),'Wait a moment before checking again.',429)
@@ -62,14 +83,27 @@ export async function POST(request:NextRequest){
           await new Promise(resolve=>setTimeout(resolve,100*(attempt+1)))
         }
       }
-      try{return response({message:'Identity status checked.',verification:await syncDiditDecision(active.session_id)})}
+      try{
+        const verification=await recheckDidit(user.id,user.name,String(form.get('session')??'').slice(0,36))
+        if(verification==='verified'&&emailSettings())after(()=>deliverQueuedEmails().catch(()=>console.error('Email delivery deferred')))
+        const messages:Record<string,string>={
+          verified:'Didit approved the ID for your profile. Your verification was updated.',
+          changes:'Didit did not approve this submitted check for your profile. Review the result before trying again.',
+          pending:'Didit has not returned an approval yet. Check again after the submission is complete.',
+          missing:'No Didit submission was found for this account. Start verification from SkillBridge to link it.',
+          withdrawn:'You withdrew verification. Start a new check to verify again.',
+        }
+        return response({message:messages[verification??'pending']??messages.pending,verification})
+      }
       catch(error){
         if(error instanceof StateConflict)throw error
         console.error('Didit status check failed',error instanceof DiditError?error.code:error instanceof Error?error.name:'unknown')
-        throw new ActionError('Could not confirm your result with Didit. Use Check verification status to try again.',503)
+        throw new ActionError(error instanceof DiditError&&error.code==='permission_denied'
+          ?'Didit denied permission to read verification results. Ask support to check the Live API key’s session read access.'
+          :'Could not confirm your result with Didit. Use Check verification status to try again.',503)
       }
     }
-    const retries=['register','login','recover','profile','start-assessment','interview','identity-instant-start','logout','close-account'].includes(String(form.get('_action')))?2:0
+    const retries=['register','login','recover','profile','start-assessment','interview','identity-instant-start','email-preferences','logout','close-account'].includes(action)?2:0
     for(let attempt=0;;attempt++){
       try{
         expiredIdentity=[]
@@ -77,7 +111,10 @@ export async function POST(request:NextRequest){
           upload:(location:string|null)=>{uploadedIdentity=location},
           retire:(location:unknown)=>{if(typeof location==='string')expiredIdentity.push(location)},
         }))
-        if(result.ok)await cleanup(expiredIdentity)
+        if(result.ok){
+          await cleanup(expiredIdentity)
+          if(emailSettings()&&emailActions.has(action))after(()=>deliverQueuedEmails().catch(()=>console.error('Email delivery deferred')))
+        }
         else if(uploadedIdentity)await cleanup([uploadedIdentity])
         return result
       }
@@ -124,6 +161,9 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
         check(!user,'An account already exists for this email.',409)
         const adminRegistration=address===reservedAdminEmail()
         check(!adminRegistration||canUseAdminInvite(address,invitation),'This address requires an active administrator invitation.',403)
+        const emailConfigured=Boolean(emailSettings())
+        const proof=emailConfigured?checkEmailCode(address,'register',text('email_code',6)):undefined
+        check(!emailConfigured||proof,'Enter the six-digit registration code sent to your email.')
         const hash=await passwordHash(password())
         const recovery=token()
         const owner=id()
@@ -132,6 +172,11 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
           run('INSERT INTO users(id,email,password,recovery,created) VALUES(?,?,?,?,?)',owner,address,hash,digest(recovery),millis())
           run('INSERT INTO profiles(id,slug,name) VALUES(?,?,?)',owner,slug+'-'+owner.slice(0,8),name)
           if(adminRegistration)check(redeemAdminInvite(owner,address,invitation),'The administrator invitation is no longer available.',403)
+          if(proof){
+            check(consumeEmailCode(address,'register',proof),'Your registration code expired. Request a new one.')
+            run('INSERT INTO email_preferences VALUES(?,1,?,?)',owner,Number(form.has('alerts')),Number(form.has('reminders')))
+            notify(owner,'Welcome to SkillBridge. Complete your profile to find relevant opportunities.','/workspace-profile')
+          }
           audit(owner,'Registration',owner)
           return createSession(owner,device)
         })
@@ -148,17 +193,28 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
         })
         return setSession(request,ok(upgraded?'Administrator access is ready.':'Signed in.',upgraded?'/admin':'/dashboard',upgraded?{adminClaimed:true}:undefined),session)
       }
-      const code=digest(required('code',150))
-      if(!user || user.recovery!==code){
+      const supplied=required('code',150)
+      const code=digest(supplied)
+      const emailProof=user&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified
+        ?checkEmailCode(address,'recover',supplied):undefined
+      if(!user || (!emailProof&&user.recovery!==code)){
         audit(user?.id??null,'Recovery rejected',user?.id??null)
         throw new ActionError('The email or recovery code is invalid.',401)
       }
       const hash=await passwordHash(password())
       const replacement=token()
       transaction(()=>{
-        check(run('UPDATE users SET password=?,recovery=? WHERE id=? AND recovery=?',hash,digest(replacement),user.id,code).changes,'This recovery code has already been used.',409)
+        if(emailProof){
+          check(consumeEmailCode(address,'recover',emailProof),'This email code is no longer valid.',409)
+          run('UPDATE users SET password=?,recovery=? WHERE id=?',hash,digest(replacement),user.id)
+        }else{
+          check(run('UPDATE users SET password=?,recovery=? WHERE id=? AND recovery=?',hash,digest(replacement),user.id,code).changes,'This recovery code has already been used.',409)
+          run("DELETE FROM email_codes WHERE email=? AND purpose='recover'",address)
+        }
         run('DELETE FROM sessions WHERE user_id=?',user.id)
         audit(user.id,'Recovery code redeemed',user.id)
+        if(emailSettings()&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
+          notify(user.id,'Your SkillBridge password was reset. Review your account security if you did not make this change.','/security',true)
       })
       return ok('Password reset. Save your new recovery code.','/login',{recovery:replacement})
     }
@@ -255,7 +311,8 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       transaction(()=>{
         evidence.retire(row('SELECT e.location FROM identity_evidence e JOIN identity_checks i ON i.id=e.check_id WHERE i.owner=?',user.id)?.location)
         check(run('DELETE FROM users WHERE id=? AND password=?',user.id,account.password).changes,'Account changed. Try again.',409)
-        run('DELETE FROM rate_limits WHERE key=? OR key=? OR key=?','auth:'+digest(user.email),'security:'+user.id,'write:'+user.id)
+        run('DELETE FROM email_codes WHERE email=?',user.email)
+        run('DELETE FROM rate_limits WHERE key IN (?,?,?,?)','auth:'+digest(user.email),'security:'+user.id,'write:'+user.id,'email-code:'+digest(user.email))
         audit(null,'Member closed their account',null)
       })
       return setSession(request,ok('Account deleted.','/'),'',0)
@@ -278,6 +335,9 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
           check(run('UPDATE users SET password=? WHERE id=? AND password=?',hash,user.id,previous).changes,'Your password changed. Try again.',409)
           run('DELETE FROM sessions WHERE user_id=? AND token<>?',user.id,user.session)
           audit(user.id,'Password changed',user.id)
+          run("DELETE FROM email_codes WHERE email=? AND purpose='recover'",user.email)
+          if(emailSettings()&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
+            notify(user.id,'Your SkillBridge password changed. Review your account security if you did not make this change.','/security',true)
         })
         return ok('Password updated and other sessions signed out.')
       }
@@ -285,6 +345,8 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       transaction(()=>{
         check(run('UPDATE users SET recovery=? WHERE id=? AND password=?',digest(recovery),user.id,previous).changes,'Your password changed. Try again.',409)
         audit(user.id,'Recovery code replaced',user.id)
+        if(emailSettings()&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
+          notify(user.id,'Your SkillBridge recovery code was replaced. Review your account security if you did not make this change.','/security',true)
       })
       return ok('Save your new recovery code.',undefined,{recovery})
     }
@@ -307,7 +369,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
             run("UPDATE identity_checks SET status='changes',reason='name',decided=? WHERE id=?",millis(),previous.id)
             audit(user.id,'Identity check reset after name change',previous.id)
           }
-          run("UPDATE identity_provider_sessions SET status='withdrawn',reason=NULL,changed=? WHERE owner=?",millis(),user.id)
+          run("UPDATE identity_provider_sessions SET status='withdrawn',reason='profile-name-changed',changed=? WHERE owner=? AND (status<>'withdrawn' OR reason='profile-name-changed')",millis(),user.id)
           run('DELETE FROM identity_challenges WHERE owner=?',user.id)
         }
       })
@@ -593,6 +655,20 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
     if(action==='read-messages'){
       run('UPDATE messages SET read=1 WHERE sender=? AND recipient=?',target,user.id)
       return ok('Messages marked as read.')
+    }
+    if(action==='email-preferences'){
+      check(emailSettings(),'Email notifications are not connected yet.',503)
+      const verified=row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified
+      const proof=verified?undefined:checkEmailCode(user.email,'verify',text('email_code',6))
+      check(verified||proof,'Confirm your email with the six-digit code.')
+      transaction(()=>{
+        if(proof)check(consumeEmailCode(user.email,'verify',proof),'Your email code expired. Request a new one.')
+        run(`INSERT INTO email_preferences VALUES(?,1,?,?) ON CONFLICT(owner)
+          DO UPDATE SET verified=1,alerts=excluded.alerts,reminders=excluded.reminders`,
+          user.id,Number(form.has('alerts')),Number(form.has('reminders')))
+        if(!form.has('alerts'))run("DELETE FROM email_outbox WHERE owner=? AND kind='alert' AND status='pending'",user.id)
+      })
+      return ok('Email preferences saved.')
     }
     if(action==='read-notifications'){
       run('UPDATE notifications SET read=1 WHERE owner=?',user.id)

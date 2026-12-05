@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { ArrowRight, AudioLines, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 import { AdminInvitation } from './admin-invitation'
+import { EmailCodeField } from './email-code-field'
+import { emailSettings } from '@/lib/brevo'
 import { ActionForm } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
 import { serverTime, row, rows, score,type RecordRow } from '@/lib/db'
@@ -13,12 +15,16 @@ import { skillGroups } from '@/lib/catalog'
 export function AuthPage({mode,oauthFailed=false}:{mode:string;oauthFailed?:boolean}){
  const signup=mode==='register',recover=mode==='recover'
  const providers=process.env.PUBLIC_APP_URL?oauthProviders():[]
+ const emailEnabled=Boolean(emailSettings())
  if(catalogOnly)return <section className="wrap public-content"><Title title="Explore the SkillBridge preview" description="Account registration and sign-in are unavailable in this catalog preview."/><div className="button-row"><Link className="btn primary" href="/assessments">Browse assessments <ArrowRight size={16}/></Link><Link className="btn outline" href="/jobs">Browse official jobs</Link></div></section>
- return <div className="auth-layout wrap"><section className="auth-story"><span className="eyebrow"><ShieldCheck size={18}/> YOUR NEXT OPPORTUNITY</span><h2>Show what<br/> you can do.</h2><p>Put your skills, work and verified achievements in one place.</p></section><section className="auth-panel"><Title title={signup?'Create your account':recover?'Recover your account':'Welcome back'} description={signup?'Build your professional identity on SkillBridge.':recover?'Use your saved recovery code to set a new password.':'Sign in to your SkillBridge workspace.'}/>{oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Use your original sign-in method or try again.</p>}{!recover&&providers.length>0&&<div className="button-row">{providers.map(provider=><a key={provider.key} className="btn outline" href={'/api/oauth/'+provider.key}>Continue with {provider.name}</a>)}</div>}<ActionForm action={mode} button={signup?'Create account':recover?'Reset password':'Log in'} arrow>
+ return <div className="auth-layout wrap"><section className="auth-story"><span className="eyebrow"><ShieldCheck size={18}/> YOUR NEXT OPPORTUNITY</span><h2>Show what<br/> you can do.</h2><p>Put your skills, work and verified achievements in one place.</p></section><section className="auth-panel"><Title title={signup?'Create your account':recover?'Recover your account':'Welcome back'} description={signup?'Build your professional identity on SkillBridge.':recover?(emailEnabled?'Use your saved recovery code or request a code by email.':'Use your saved recovery code to set a new password.'):'Sign in to your SkillBridge workspace.'}/>{oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Use your original sign-in method or try again.</p>}{!recover&&providers.length>0&&<div className="button-row">{providers.map(provider=><a key={provider.key} className="btn outline" href={'/api/oauth/'+provider.key}>Continue with {provider.name}</a>)}</div>}<ActionForm action={mode} button={signup?'Create account':recover?'Reset password':'Log in'} arrow>
  {!recover&&<AdminInvitation/>}
- {signup&&<Field label="Full name" name="name" required/>}<Field label="Email address" name="email" type="email" required/>{recover&&<Field label="Recovery code" name="code" required/>}
+ {signup&&<Field label="Full name" name="name" required/>}<Field label="Email address" name="email" type="email" required/>{recover&&<label>{emailEnabled?'Recovery or email code':'Recovery code'}<input name="code" autoComplete={emailEnabled?'one-time-code':'off'} maxLength={150} required/></label>}
+ {emailEnabled&&recover&&<EmailCodeField purpose="recover"/>}
+ {emailEnabled&&signup&&<EmailCodeField purpose="register"/>}
  <label>{recover?'New password':'Password'}<input name="password" type="password" minLength={signup||recover?12:undefined} maxLength={128} required autoComplete={signup||recover?'new-password':'current-password'}/></label>
  {(signup||recover)&&<small className="muted">Use 12 characters or more.</small>}
+ {emailEnabled&&signup&&<EmailPreferencesFields/>}
  </ActionForm><div className="auth-links">{mode!=='login'&&<Link href="/login">Log in</Link>}{!signup&&<Link href="/register">Create an account</Link>}{mode==='login'&&<Link href="/recover">Forgot password?</Link>}</div></section></div>
 }
 
@@ -90,9 +96,25 @@ export function Security({user}:{user:RecordRow}){
  <Card title="Close your account"><details><summary>Delete my account</summary><p>This permanently removes your profile, authentication data and assessment history. Company, contract or payment records may require a support review.</p><ActionForm action="close-account" button="Permanently delete account" kind="danger"><Field name="current" label="Current password" type="password" required/><Field name="confirmation" label="Type DELETE to confirm" required/></ActionForm></details></Card>
  <Card title="Recent security events">{events.map((event,index)=><div className="list-row" key={index}><span>{event.action}</span><span>{date(event.created)}</span></div>)}</Card></>
 }
+function EmailPreferencesFields({preferences}:{preferences?:RecordRow}){
+ return <>
+  <label className="checkbox"><input name="alerts" type="checkbox" defaultChecked={Boolean(preferences?.alerts)}/> Email me account activity and workspace alerts</label>
+  <label className="checkbox"><input name="reminders" type="checkbox" defaultChecked={Boolean(preferences?.reminders)}/> Email me upcoming milestone reminders</label>
+ </>
+}
 export function Notifications({user}:{user:RecordRow}){
  const list=rows('SELECT * FROM notifications WHERE owner=? ORDER BY created DESC LIMIT 60',user.id)
- return <><Title title="Notifications" description="Updates from your assessments, jobs, projects and messages." action={list.some(item=>!item.read)?<ActionForm action="read-notifications" button="Mark all as read" inline kind="outline"/>:undefined}/><Card>{list.length?list.map(item=><Link href={item.href} key={item.id} className={'list-row '+(!item.read?'unread':'')}><strong>{item.body}</strong><span>{date(item.created)}</span></Link>):<Empty title="You’re all caught up"/>}</Card></>
+ const preferences=emailSettings()?row('SELECT * FROM email_preferences WHERE owner=?',user.id):undefined
+ return <>
+  <Title title="Notifications" description="Updates from your assessments, jobs, projects and messages." action={list.some(item=>!item.read)?<ActionForm action="read-notifications" button="Mark all as read" inline kind="outline"/>:undefined}/>
+  {emailSettings()&&<Card title="Email preferences" description={preferences?.verified?'Choose optional email alerts and reminders. Important security notices still go to your verified address.':'Confirm your email to enable account recovery and choose which updates you receive.'}>
+   <ActionForm action="email-preferences" button="Save email preferences">
+    {!preferences?.verified&&<><p className="muted">{user.email}</p><EmailCodeField purpose="verify" address={user.email}/></>}
+    <EmailPreferencesFields preferences={preferences}/>
+   </ActionForm>
+  </Card>}
+  <Card>{list.length?list.map(item=><Link href={item.href} key={item.id} className={'list-row '+(!item.read?'unread':'')}><strong>{item.body}</strong><span>{date(item.created)}</span></Link>):<Empty title="You’re all caught up"/>}</Card>
+ </>
 }
 export function Career(){return <><Title title="Career assistant" description="Use your profile and assessment history to plan your next career move."/><Card title="Ask for guidance" icon={Sparkles}><ActionForm action="career" button="Get guidance" arrow><Area name="prompt" label="What would you like help with?" placeholder="What should I build for my next portfolio project?" required/></ActionForm></Card></>}
 export function Plans({user}:{user:RecordRow}){

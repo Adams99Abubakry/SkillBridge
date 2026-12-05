@@ -7,6 +7,7 @@ import { hydrateState,mutateState,stateDatabase } from './state-store'
 import { interviewTemplates } from './interview'
 import { careerCases } from './careers'
 import { catalog } from './catalog'
+import { emailSettings } from './brevo'
 
 type Row = Record<string, string | number | null>
 export type RecordRow = Row & Record<string,string>
@@ -58,7 +59,14 @@ export function transaction<T>(callback:()=>T){
 export const id = randomUUID
 export const digest = (value:string)=>createHash('sha256').update(value).digest('hex')
 export const audit = (actor:string|null,action:string,target:string|null=null)=>run('INSERT INTO audit VALUES(?,?,?,?,?)',id(),actor,action,target,Date.now())
-export const notify = (owner:string,body:string,href:string)=>run('INSERT INTO notifications(id,owner,body,href,created) VALUES(?,?,?,?,?)',id(),owner,body,href,Date.now())
+export function notify(owner:string,body:string,href:string,security=false){
+ const notice=id()
+ const now=Date.now()
+ run('INSERT INTO notifications(id,owner,body,href,created) VALUES(?,?,?,?,?)',notice,owner,body,href,now)
+ if(emailSettings())run(`INSERT INTO email_outbox(id,owner,kind,subject,body,href,created,available)
+  SELECT ?,owner,?,?,?,?,?,? FROM email_preferences WHERE owner=? AND verified=1 AND (?=1 OR alerts=1)`,
+  notice,security?'security':'alert',security?'SkillBridge security alert':'Your SkillBridge update',body,href,now,now,owner,Number(security))
+}
 export function score(owner:string){
   const result= row(`SELECT ROUND(SUM(score*weight)/SUM(weight)) AS score FROM (
     SELECT score, CASE WHEN issued > ? THEN 1.0 ELSE 0.75 END weight,

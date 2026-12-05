@@ -82,3 +82,21 @@ CREATE TABLE IF NOT EXISTS short_gigs(
  hours INTEGER NOT NULL CHECK(hours BETWEEN 1 AND 12),
  hourly_rate INTEGER NOT NULL CHECK(hourly_rate>0)
 );
+
+CREATE TABLE IF NOT EXISTS email_codes(
+ email TEXT NOT NULL, purpose TEXT NOT NULL, digest TEXT NOT NULL,
+ expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(email,purpose)
+);
+CREATE TABLE IF NOT EXISTS email_preferences(
+ owner TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ verified INTEGER NOT NULL, alerts INTEGER NOT NULL DEFAULT 0, reminders INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS email_outbox(
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('alert','reminder','security')),
+ subject TEXT NOT NULL, body TEXT NOT NULL, href TEXT NOT NULL,
+ created INTEGER NOT NULL, available INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+ attempts INTEGER NOT NULL DEFAULT 0, milestone TEXT REFERENCES milestones(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS email_outbox_pending ON email_outbox(status,available);

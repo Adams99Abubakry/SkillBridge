@@ -25,7 +25,7 @@ export function Identity({user,returnSession}:{user:RecordRow;returnSession?:str
  const awaiting=awaitingIdentityReview(check,serverTime())
  const canCheck=Boolean(provider?.name===user.name&&provider.status!=='withdrawn'&&!provider.face_verified)
  const inProgress=canCheck&&provider?.status==='pending'
- const returning=Boolean(returnSession&&returnSession===provider?.session_id)
+ const returning=Boolean(returnSession&&(!provider||returnSession===provider.session_id))
  return <>
   <Title eyebrow="ACCOUNT & TRUST" title="Identity verification" description="An approved government photo ID earns the Verified User badge. Face verification appears separately."/>
   <Card icon={ScanFace} title={status.document?'Government ID approved':awaiting?'ID review pending':'Verify your identity'}>
@@ -36,10 +36,10 @@ export function Identity({user,returnSession}:{user:RecordRow;returnSession?:str
     {provider?.status==='changes'&&<p className="notice">{provider.reason}</p>}
     {instant?<>
      <p>Use the identity service to check your photo ID and verify your face with a live selfie.</p>
-     {canCheck&&(inProgress||returning)&&<InstantIdentityStatus/>}
+     {(inProgress||returning)&&<InstantIdentityStatus session={returnSession}/>}
      <div className="button-row">
       <ActionForm action="identity-instant-start" button={inProgress?'Continue secure verification':'Start instant verification'}/>
-      {canCheck&&<ActionForm action="identity-instant-refresh" button="Check verification status" kind="outline"/>}
+      <ActionForm action="identity-instant-refresh" button="Check verification status" kind="outline">{returning&&<input type="hidden" name="session" value={returnSession}/>}</ActionForm>
      </div>
     </>:<p className="notice">Instant verification is unavailable until the identity service is connected.</p>}
     {!instant&&reviewerAvailable(user.id)&&<details><summary>Request manual verification</summary>

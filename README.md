@@ -46,3 +46,21 @@ Identity verification is separate from assessment eligibility. Members use **Ide
 Assign a trusted administrator before accepting identity submissions. The admin CLI can operate on either standalone storage or the hosted snapshot when run with the authorized storage environment and the intended `VERCEL_ENV`. Reviewer access is limited to pending, unexpired submissions. Hosted images are encrypted and stored as private objects with a 14-day expiry. Review decisions, name changes, and withdrawals remove evidence access and schedule image deletion. The review process is a human photo comparison and does not provide certified liveness.
 
 For instant verification, configure a Didit user-verification workflow with photo ID, selfie liveness and face matching. Set `DIDIT_API_KEY`, `DIDIT_WORKFLOW_ID`, and the app's canonical `PUBLIC_APP_URL`. For real-time updates, send `status.updated` webhooks to `/api/identity/didit` and set `DIDIT_WEBHOOK_SECRET`. The app also checks the authenticated provider API after the user returns and never trusts the status in the redirect URL. The Verified User badge requires an approved document with the matching profile name. The Face Verified badge additionally requires approved liveness and face-match checks. The app stores the session reference and result, while the provider handles the images.
+
+## Transactional email with Brevo
+
+1. In Brevo settings, open **Senders, Domains & Dedicated IPs → Senders → Add a sender**. Set the name to **SkillBridge** and verify an email address you control. Brevo may substitute a managed From address when the sender uses a free mailbox domain.
+2. In **SMTP & API → API Keys**, generate a key for SkillBridge. In **Vercel → SkillBridge → Settings → Environment Variables**, set these Production variables:
+
+   | Variable | Value |
+   | --- | --- |
+   | `BREVO_API_KEY` | The Brevo API key, stored as sensitive |
+   | `BREVO_SENDER_EMAIL` | The exact email address listed under verified senders |
+   | `EMAIL_CODE_SECRET` | A separate random secret, stored as sensitive. Generate one with `openssl rand -hex 32` if the project has no existing value. |
+
+3. Verify that `PUBLIC_APP_URL` is the public HTTPS SkillBridge address. Deploy again after saving the variables.
+4. Open registration and use **Send email code** with an inbox you control. Confirm the SkillBridge logo and six-digit code appear, then enter the code to create the account. Brevo shows the delivery result under **Transactional → Logs**.
+
+Users can verify an existing account address and manage optional alerts and reminders under **Notifications**. Verified addresses receive password-change and reset notices. Email recovery codes and saved recovery codes both work on the recovery page. The existing daily Vercel job queues reminders for pending milestones due today or tomorrow in Lagos time and dispatches queued mail. It uses the existing `CRON_SECRET`.
+
+The email HTML is generated in `lib/brevo.ts` and the logo is served at `/email-logo.png`.

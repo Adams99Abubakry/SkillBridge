@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-export function InstantIdentityStatus(){
+export function InstantIdentityStatus({session}:{session?:string}){
  const router=useRouter()
  const [checking,setChecking]=useState(true)
  useEffect(()=>{
@@ -15,7 +15,7 @@ export function InstantIdentityStatus(){
    controller=new AbortController()
    try{
     const response=await fetch('/api/action',{
-     method:'POST',body:new URLSearchParams({_action:'identity-instant-refresh'}),signal:controller.signal,
+     method:'POST',body:new URLSearchParams({_action:'identity-instant-refresh',...(session?{session}:{})}),signal:controller.signal,
     })
     const result=await response.json()
     if(cancelled)return
@@ -27,6 +27,6 @@ export function InstantIdentityStatus(){
   }
   void poll()
   return ()=>{cancelled=true;clearTimeout(timer);controller?.abort()}
- },[router])
+ },[router,session])
  return checking?<p className="muted" role="status">Checking the identity service for your result…</p>:null
 }
