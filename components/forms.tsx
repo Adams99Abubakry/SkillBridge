@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, type ReactNode, type FormEvent } from 'react'
+import { useState, useEffect, useRef, type ReactNode, type FormEvent } from 'react'
 import { EmailCodeField, requestEmailCode } from './email-code-field'
 import { inviteStorageKey } from './admin-invitation'
 import { useRouter } from 'next/navigation'
@@ -20,6 +20,7 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
   action:string;id?:string;children?:ReactNode;button?:string;kind?:string;inline?:boolean;reset?:boolean;arrow?:boolean;verifyRegistrationEmail?:boolean
 }){
   const router=useRouter()
+  const submitting=useRef(false)
   const [busy,setBusy]=useState(false)
   const [result,setResult]=useState<Result>()
   const [failed,setFailed]=useState(false)
@@ -27,7 +28,8 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
   const [registrationEmail,setRegistrationEmail]=useState('')
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
-    if(busy)return
+    if(submitting.current)return
+    submitting.current=true
     const form=event.currentTarget
     setBusy(true)
     setFailed(false)
@@ -59,7 +61,7 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
         else router.refresh()
       }
     }catch{setFailed(true);setResult({message:'Could not connect. Try again.'})}
-    finally{setBusy(false)}
+    finally{submitting.current=false;setBusy(false)}
   }
   return <form className={inline?'action-inline':'action-form'} onSubmit={submit}>
     {result?.recovery ? <section className="recovery-box" aria-label="Account recovery code">
@@ -75,14 +77,15 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
       {registrationEmail&&<section className="recovery-box" aria-label="Verify your email">
         <h2>Verify your email</h2>
         <p>Check <strong>{registrationEmail}</strong> for your 6-digit code.</p>
-        <EmailCodeField purpose="register" address={registrationEmail}/>
+        <EmailCodeField purpose="register" address={registrationEmail} verifying={busy} invalid={failed}/>
+        {busy&&<p className="code-progress" role="status"><LoaderCircle className="spin" size={16}/> Verifying code…</p>}
         <button type="button" className="text-link" disabled={busy} onClick={()=>{
           setRegistrationEmail('')
           setResult(undefined)
           setFailed(false)
         }}>Change email address</button>
       </section>}
-      <div><button type="submit" className={'btn '+kind} disabled={busy}>{busy&&<LoaderCircle className="spin" size={16}/>} {busy?'Working…':registrationEmail?'Verify and create account':button}{arrow&&!busy&&<ArrowRight size={16}/>}</button></div>
+      {!registrationEmail&&<div><button type="submit" className={'btn '+kind} disabled={busy}>{busy&&<LoaderCircle className="spin" size={16}/>} {busy?'Working…':button}{arrow&&!busy&&<ArrowRight size={16}/>}</button></div>}
       {result?.answer?<div className="notice guidance" role="status"><strong>{result.mode}</strong><p>{result.answer}</p></div>:result?.message&&(!inline||failed)&&<p className={failed?'notice error':'notice success'} role={failed?'alert':'status'}>{result.message}</p>}
     </>}
   </form>

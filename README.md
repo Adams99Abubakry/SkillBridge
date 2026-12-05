@@ -59,7 +59,7 @@ For instant verification, configure a Didit user-verification workflow with phot
    | `EMAIL_CODE_SECRET` | A separate random secret, stored as sensitive. Generate one with `openssl rand -hex 32` if the project has no existing value. |
 
 3. Verify that `PUBLIC_APP_URL` is the public HTTPS SkillBridge address. Deploy again after saving the variables.
-4. Open registration, enter an inbox you control, and select **Create account**. Look for the branded email, then enter its six-digit code and select **Verify and create account**. Brevo shows the delivery result under **Transactional → Logs**.
+4. Open registration, enter an inbox you control, and select **Create account**. Look for the branded email, then enter its six-digit code. Verification starts automatically when the sixth digit is entered. Brevo shows the delivery result under **Transactional → Logs**.
 
 Users can verify an existing account address and manage optional alerts and reminders under **Notifications**. Verified addresses receive password-change and reset notices. Email recovery codes and saved recovery codes both work on the recovery page. The existing daily Vercel job queues reminders for pending milestones due today or tomorrow in Lagos time and dispatches queued mail. It uses the existing `CRON_SECRET`.
 

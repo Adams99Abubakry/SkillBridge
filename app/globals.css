@@ -358,3 +358,14 @@ body{overflow-wrap:anywhere}
 .email-code-field{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
 .email-code-field label{flex:1 1 10rem;min-width:0}
 .email-code-field .notice{flex-basis:100%}
+
+.email-code-field .registration-code{flex-basis:100%;gap:8px}
+.registration-code-label{font-size:14px}
+.code-entry{position:relative;display:block;width:min(100%,23rem)}
+.code-entry-input{position:absolute;inset:0;height:100%;opacity:0;cursor:text;font-size:16px}
+.code-entry-input[readonly]{cursor:wait}
+.code-digits{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(4px,1.5vw,9px);pointer-events:none}
+.code-digits span{display:grid;place-items:center;min-width:0;height:clamp(46px,12vw,60px);background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:700 clamp(21px,5vw,28px)/1 var(--mono)}
+.code-entry:focus-within .code-digits span[data-active=true]{border-color:var(--green);outline:1px solid var(--green);background:var(--mint)}
+.code-entry-input[aria-invalid=true]+.code-digits span{border-color:#a94440}
+.code-progress{display:flex;align-items:center;gap:8px;color:var(--muted)}
