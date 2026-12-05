@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, type ReactNode, type FormEvent } from 'react'
+import { EmailCodeField, requestEmailCode } from './email-code-field'
 import { inviteStorageKey } from './admin-invitation'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, Copy, Download, LoaderCircle, Moon, Sun } from 'lucide-react'
@@ -15,14 +16,15 @@ export function Theme(){
 }
 
 type Result={message:string;href?:string;recovery?:string;answer?:string;mode?:string;external?:string;adminClaimed?:boolean}
-export function ActionForm({action,id,children,button='Save',kind='primary',inline=false,reset=false,arrow=false}:{
-  action:string;id?:string;children?:ReactNode;button?:string;kind?:string;inline?:boolean;reset?:boolean;arrow?:boolean
+export function ActionForm({action,id,children,button='Save',kind='primary',inline=false,reset=false,arrow=false,verifyRegistrationEmail=false}:{
+  action:string;id?:string;children?:ReactNode;button?:string;kind?:string;inline?:boolean;reset?:boolean;arrow?:boolean;verifyRegistrationEmail?:boolean
 }){
   const router=useRouter()
   const [busy,setBusy]=useState(false)
   const [result,setResult]=useState<Result>()
   const [failed,setFailed]=useState(false)
   const [copied,setCopied]=useState(false)
+  const [registrationEmail,setRegistrationEmail]=useState('')
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     if(busy)return
@@ -32,6 +34,17 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
     setResult(undefined)
     try{
       const data=new FormData(form)
+      if(verifyRegistrationEmail&&!registrationEmail){
+        const email=String(data.get('email')??'').trim()
+        const codeRequest=await requestEmailCode(email,'register')
+        if(codeRequest.ok)setRegistrationEmail(email)
+        else{
+          setFailed(true)
+          setResult({message:codeRequest.message})
+        }
+        return
+      }
+      if(registrationEmail)data.set('email',registrationEmail)
       data.set('_action',action)
       if(id)data.set('id',id)
       const response=await fetch('/api/action',{method:'POST',body:data})
@@ -58,8 +71,18 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
         <button type="button" className="btn primary" onClick={()=>{const to=result.href;setResult(undefined);setCopied(false);if(to){router.push(to);router.refresh()}}}>I’ve saved it <ArrowRight size={16}/></button>
       </div>
     </section>:<>
-      {children}
-      <div><button type="submit" className={'btn '+kind} disabled={busy}>{busy&&<LoaderCircle className="spin" size={16}/>} {busy?'Working…':button}{arrow&&!busy&&<ArrowRight size={16}/>}</button></div>
+      {verifyRegistrationEmail?<div className="action-form" hidden={Boolean(registrationEmail)}>{children}</div>:children}
+      {registrationEmail&&<section className="recovery-box" aria-label="Verify your email">
+        <h2>Verify your email</h2>
+        <p>Check <strong>{registrationEmail}</strong> for your 6-digit code.</p>
+        <EmailCodeField purpose="register" address={registrationEmail}/>
+        <button type="button" className="text-link" disabled={busy} onClick={()=>{
+          setRegistrationEmail('')
+          setResult(undefined)
+          setFailed(false)
+        }}>Change email address</button>
+      </section>}
+      <div><button type="submit" className={'btn '+kind} disabled={busy}>{busy&&<LoaderCircle className="spin" size={16}/>} {busy?'Working…':registrationEmail?'Verify and create account':button}{arrow&&!busy&&<ArrowRight size={16}/>}</button></div>
       {result?.answer?<div className="notice guidance" role="status"><strong>{result.mode}</strong><p>{result.answer}</p></div>:result?.message&&(!inline||failed)&&<p className={failed?'notice error':'notice success'} role={failed?'alert':'status'}>{result.message}</p>}
     </>}
   </form>
