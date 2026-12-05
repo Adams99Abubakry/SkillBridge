@@ -40,3 +40,45 @@ CREATE TABLE IF NOT EXISTS job_moderation(job TEXT PRIMARY KEY REFERENCES jobs(i
 CREATE TABLE IF NOT EXISTS resume_objects(resume TEXT PRIMARY KEY REFERENCES resumes(id) ON DELETE CASCADE,url TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS template_roles(template TEXT PRIMARY KEY REFERENCES templates(id) ON DELETE CASCADE,career_role TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS identity_challenges(
+  owner TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK(direction IN ('left','right')),
+  expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS identity_checks(
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  document TEXT NOT NULL CHECK(document IN ('passport','national-id','driver-license')),
+  direction TEXT NOT NULL CHECK(direction IN ('left','right')),
+  status TEXT NOT NULL CHECK(status IN ('pending','verified','changes','withdrawn')),
+  created INTEGER NOT NULL,
+  expires INTEGER NOT NULL,
+  decided INTEGER,
+  reviewer TEXT REFERENCES users(id) ON DELETE SET NULL,
+  face_verified INTEGER NOT NULL DEFAULT 0 CHECK(face_verified IN (0,1)),
+  reason TEXT
+);
+CREATE TABLE IF NOT EXISTS identity_evidence(
+  check_id TEXT PRIMARY KEY REFERENCES identity_checks(id) ON DELETE CASCADE,
+  location TEXT,
+  bytes BLOB,
+  CHECK((location IS NULL)!=(bytes IS NULL))
+);
+CREATE INDEX IF NOT EXISTS identity_review_queue ON identity_checks(status,expires);
+CREATE INDEX IF NOT EXISTS attempts_passed ON attempts(owner,status,score);
+CREATE TABLE IF NOT EXISTS identity_provider_sessions(
+  owner TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','verified','changes','withdrawn')),
+  reason TEXT,
+  changed INTEGER NOT NULL,
+  face_verified INTEGER NOT NULL DEFAULT 0 CHECK(face_verified IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS short_gigs(
+ project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+ hours INTEGER NOT NULL CHECK(hours BETWEEN 1 AND 12),
+ hourly_rate INTEGER NOT NULL CHECK(hourly_rate>0)
+);

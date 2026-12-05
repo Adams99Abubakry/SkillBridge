@@ -3,6 +3,8 @@ import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Building2, MapPin, Search,
 import { ActionForm, RefreshOnFocus } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
 import { serverTime, row, rows, score, type RecordRow } from '@/lib/db'
+import { VerificationBadges } from './identity'
+import { hasPassedAssessment,PASSING_SCORE } from '@/lib/assessment'
 import { careers,relevance,roleOptions } from "@/lib/careers"
 export type Query=Record<string,string|string[]|undefined>
 export const param=(query:Query,key:string)=>typeof query[key]==='string'?query[key].slice(0,150):''
@@ -13,11 +15,13 @@ const currency=<Select label="Currency" name="currency" options={['NGN','USD','G
 const publicJob='active=1 AND (expires IS NULL OR expires>?)'
 export function Jobs({user,query}:{user?:RecordRow;query:Query}){
  const key=param(query,'id')
+ if(key&&!user)return <><Title title="Create an account to view this job" description="Sign in or register to see the full job description and application requirements."/><div className="button-row"><Link className="btn primary" href="/register">Create an account</Link><Link className="btn outline" href="/login">Sign in</Link></div></>
  const selected=key?row('SELECT * FROM jobs WHERE id=? AND '+publicJob,key,serverTime()):undefined
  if(key)return <><Title eyebrow="JOB OPPORTUNITY" title={selected?.title||'Listing unavailable'} description={selected?.organization} action={<Link className="btn outline" href="/jobs">Back to jobs</Link>}/>
  {selected?<Card icon={BriefcaseBusiness}><JobMeta job={selected}/><p className="job-description">{selected.detail}</p>{selected.min!==null&&<p>{money(selected.min,selected.currency)} – {money(selected.max,selected.currency)}</p>}
  {selected.expires&&<p>Closes {date(selected.expires)}</p>}
- {selected.url?<><p className="muted">External listing · last checked {date(selected.checked)}. Confirm eligibility and location on the employer’s site.</p><a href={selected.url} className="btn primary" target="_blank" rel="noreferrer">Apply on employer site <ArrowUpRight size={17}/></a></>:user?<ApplicationForm job={selected} user={user}/>:<Link href="/login" className="btn primary">Sign in to apply</Link>}
+ {selected.url&&<p className="muted">External listing · last checked {date(selected.checked)}. Confirm eligibility and location on the employer’s site.</p>}
+ {user?selected.url?hasPassedAssessment(user.id)?<a href={'/jobs/apply/'+encodeURIComponent(selected.id)} className="btn primary" target="_blank" rel="noopener noreferrer">Apply on employer site <ArrowUpRight size={17}/></a>:<ApplicationRequirement/>:<ApplicationForm job={selected} user={user}/>:<Link href="/login" className="btn primary">Sign in to apply</Link>}
  {user&&<div className="spaced"><SaveJob job={selected.id} user={user.id}/></div>}</Card>:<Card><Empty title="This listing is closed or unavailable"/></Card>}</>
  const saved=param(query,'saved')==='1'&&user
  const target=param(query,'role')
@@ -56,9 +60,13 @@ export function Jobs({user,query}:{user?:RecordRow;query:Query}){
 }
 function JobMeta({job}:{job:RecordRow}){return <div className="job-meta"><p><MapPin size={15}/> {job.location}</p><div className="tags"><span>{job.work}</span><span>{job.url?'Official source':'Verified employer'}</span>{job.kind!=='See source'&&<span>{job.kind}</span>}</div></div>}
 function SaveJob({job,user}:{job:string;user:string}){const saved=row('SELECT 1 ok FROM saved_jobs WHERE owner=? AND job=?',user,job);return <ActionForm action="save-job" id={job} inline kind="outline small" button={saved?'Remove saved job':'Save'}/>}
+function ApplicationRequirement(){
+ return <div className="notice"><p>Pass at least one assessment with a score of {PASSING_SCORE}% or higher to unlock applications.</p><Link className="text-link" href="/assessments">Go to assessments <ArrowRight size={16}/></Link></div>
+}
 function ApplicationForm({job,user}:{job:RecordRow;user:RecordRow}){
  if(row('SELECT id FROM applications WHERE owner=? AND job=?',user.id,job.id))return <Link href="/applications" className="btn outline">View application</Link>
  if(row('SELECT id FROM companies WHERE id=? AND owner=?',job.company,user.id))return <Link href="/employer" className="btn outline">Manage your job</Link>
+ if(!hasPassedAssessment(user.id))return <ApplicationRequirement/>
  const resumes=rows('SELECT id,name FROM resumes WHERE owner=?',user.id)
  return <ActionForm action="apply" id={job.id} button="Submit application"><Select name="resume" label="Resume" options={[['','No attachment'],...resumes.map(item=>[item.id,item.name] as [string,string])]}/><Area name="cover" label="Cover letter (optional)"/></ActionForm>
 }
@@ -100,6 +108,6 @@ export function Talent({user,query}:{user:RecordRow;query:Query}){
  return <><Title title={comparison?'Compare shortlisted candidates':'Talent discovery'} description="Search public profiles by skills, experience and verified evidence." action={<Link className="btn outline" href={comparison?'/talent':'/talent?shortlist=1'}>{comparison?'Discover talent':'Compare shortlist'}</Link>}/><Card><form className="action-form" method="get">
  {comparison&&<input type="hidden" name="shortlist" value="1"/>}<div className="form-grid"><Field label="Skill" name="skill" value={skill}/><Field label="Location" name="location" value={location}/><Field label="Minimum score" name="score" type="number" min={0} max={100} value={param(query,'score')}/><Field label="Minimum years" name="years" type="number" min={0} value={param(query,'years')}/><Select label="Career level" name="level" value={level} options={[['','All'],...levels]}/><Select label="Work preference" name="work" value={work} options={[['','All'],...['Remote','Hybrid','Onsite']]}/><Select label="Availability" name="available" value={available} options={[['','All'],'Open to work','Available for freelance','Unavailable']}/><Select label="Assessment level" name="assessment" value={assessment} options={[['','All'],'Foundation','Intermediate']}/></div>
  <label className="checkbox"><input type="checkbox" name="verified" value="1" defaultChecked={param(query,'verified')==='1'}/> Require a valid credential</label><label className="checkbox"><input type="checkbox" name="evidence" value="1" defaultChecked={param(query,'evidence')==='1'}/> Require a portfolio project</label><div><button className="btn primary"><Search size={16}/> Search talent</button></div></form></Card>
- {candidates.length?<div className="catalog-grid">{candidates.map(({candidate,value,credentials})=><Card title={candidate.name} description={candidate.headline} key={candidate.id}><p>{candidate.location||candidate.country} · {candidate.years} years · {candidate.work}</p><p>SkillBridge Score {value??'—'} · {candidate.evidence} portfolio projects</p><div className="tags">{[...new Set(credentials.map(item=>item.skill))].map(skill=><span key={skill}>{skill} ✓</span>)}</div><div className="button-row"><Link className="btn outline small" href={'/profile/'+candidate.slug}>View profile</Link><ActionForm action="shortlist" id={candidate.id} inline kind="outline small" button={shortlist.includes(candidate.id)?'Remove from shortlist':'Shortlist'}/></div></Card>)}</div>:<Card><Empty title="No candidates match these filters"/></Card>}</>
+ {candidates.length?<div className="catalog-grid">{candidates.map(({candidate,value,credentials})=><Card title={candidate.name} description={candidate.headline} key={candidate.id}><div className="button-row"><VerificationBadges owner={candidate.id}/></div><p>{candidate.location||candidate.country} · {candidate.years} years · {candidate.work}</p><p>SkillBridge Score {value??'—'} · {candidate.evidence} portfolio projects</p><div className="tags">{[...new Set(credentials.map(item=>item.skill))].map(skill=><span key={skill}>{skill} ✓</span>)}</div><div className="button-row"><Link className="btn outline small" href={'/profile/'+candidate.slug}>View profile</Link><ActionForm action="shortlist" id={candidate.id} inline kind="outline small" button={shortlist.includes(candidate.id)?'Remove from shortlist':'Shortlist'}/></div></Card>)}</div>:<Card><Empty title="No candidates match these filters"/></Card>}</>
 }
 export {currency}

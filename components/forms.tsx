@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, type ReactNode, type FormEvent } from 'react'
+import { inviteStorageKey } from './admin-invitation'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Check, Copy, Download, LoaderCircle, Moon, Sun } from 'lucide-react'
 
@@ -13,7 +14,7 @@ export function Theme(){
   }}>{dark?<Sun size={19}/>:<Moon size={19}/>}</button>
 }
 
-type Result={message:string;href?:string;recovery?:string;answer?:string;mode?:string;external?:string}
+type Result={message:string;href?:string;recovery?:string;answer?:string;mode?:string;external?:string;adminClaimed?:boolean}
 export function ActionForm({action,id,children,button='Save',kind='primary',inline=false,reset=false,arrow=false}:{
   action:string;id?:string;children?:ReactNode;button?:string;kind?:string;inline?:boolean;reset?:boolean;arrow?:boolean
 }){
@@ -37,6 +38,7 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
       const next:Result=await response.json()
       setFailed(!response.ok)
       setResult(next)
+      if(response.ok&&next.adminClaimed){try{sessionStorage.removeItem(inviteStorageKey)}catch{}}
       if(response.ok&&next.external){window.location.assign(next.external);return}
       if(response.ok&&!next.recovery&&!next.answer){
         if(reset)form.reset()

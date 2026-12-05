@@ -1,6 +1,8 @@
 import { test,expect,type APIRequestContext,type Browser } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import sharp from 'sharp'
+import { evaluateIdentity } from '../lib/didit'
 const origin='http://127.0.0.1:3010'
 const password='testing-password-only-42'
 const db=()=>new DatabaseSync(join(process.env.SKILLBRIDGE_TEST_DATA!,'skillbridge.sqlite'))
@@ -148,6 +150,22 @@ test('Verified hiring, proposals, milestones, messaging and administration',asyn
  await expect(page.getByRole('heading',{name:'Candidate Test'})).toBeVisible()
  await post(recruiter.request,'shortlist',{id:candidate.id})
  await post(candidate.request,'save-job',{id:job.id})
+ const external='https://example.test/careers/apply'
+ connection.prepare(`INSERT INTO jobs(id,organization,title,detail,location,work,kind,level,skills,industry,url,checked,created)
+ VALUES('external-check','Example Employer','External role','Official listing','Lagos','Remote','Full-time','Entry level','','Technology',?,?,?)`).run(external,Date.now(),Date.now())
+ const externalGate=()=>candidate.request.get('/jobs/apply/external-check',{maxRedirects:0})
+ expect((await externalGate()).headers().location).toContain('/jobs?id=external-check')
+ await post(candidate.request,'apply',{id:job.id},403)
+ const attempt=await post(candidate.request,'start-assessment',{id:'voice-software'})
+ const attemptId=attempt.href.split('/').at(-1)
+ connection.prepare("UPDATE attempts SET status='Awaiting review' WHERE id=?").run(attemptId)
+ await post(operator.request,'admin-review',{id:attemptId,score:'79',detail:'Developing evidence'})
+ await post(candidate.request,'apply',{id:job.id},403)
+ const second=await post(candidate.request,'start-assessment',{id:'voice-software'})
+ const secondId=second.href.split('/').at(-1)
+ connection.prepare("UPDATE attempts SET status='Awaiting review' WHERE id=?").run(secondId)
+ await post(operator.request,'admin-review',{id:secondId,score:'80',detail:'Passing evidence'})
+ expect((await externalGate()).headers().location).toBe(external)
  await post(candidate.request,'apply',{id:job.id,cover:'Application for testing'})
  const application=connection.prepare('SELECT id FROM applications WHERE owner=?').get(candidate.id) as {id:string}
  await post(recruiter.request,'application-status',{id:application.id,status:'Interview'})
@@ -197,4 +215,117 @@ test('Role-specific assessments require sign-in and match the member profile',as
  await servicePage.getByRole('button',{name:'Show captions'}).click()
  await expect(servicePage.getByText(/unexpected charge/)).toBeVisible()
  await Promise.all([professional.context.close(),another.context.close()])
+})
+
+test('Identity badge follows private ID and face review',async({browser,page})=>{
+ const candidate=await account(browser,'Identity Check Candidate')
+ const other=await account(browser,'Identity Review Operator')
+ const conn=db()
+ conn.prepare("UPDATE users SET role='admin' WHERE id=?").run(other.id)
+ const profile={slug:'identity-test',name:'Identity Check Candidate',country:'Nigeria',career_role:'finance',years:'2',public:'on'}
+ await post(candidate.request,'profile',profile)
+ const ownPage=await candidate.context.newPage()
+ const view=()=>page.goto('/profile/identity-test')
+ await ownPage.goto('/identity')
+ await expect(ownPage.getByRole('heading',{name:'Identity verification'})).toBeVisible()
+ await ownPage.getByText('Request manual verification',{exact:true}).click()
+ await expect(ownPage.getByRole('button',{name:'Start camera check'})).toBeDisabled()
+ await view()
+ await expect(page.getByText('Verified User',{exact:true})).toHaveCount(0)
+ const challenge=await post(candidate.request,'identity-challenge')
+ const upload=async(colour:string)=>{return {name:'fixture.jpg',mimeType:'image/jpeg',buffer:await sharp({
+  create:{width:420,height:320,channels:3,background:colour}
+ }).jpeg().toBuffer()}}
+ const [documentFile,front,pose]=await Promise.all(['#275988','#9a6092','#124826'].map(upload))
+ const payload={_action:'identity-submit',challenge:challenge.challenge,document_type:'passport',consent:'yes',document:documentFile,front,pose}
+ const invalid=await candidate.request.post('/api/action',{headers:{origin},multipart:{...payload,pose:front}})
+ expect(invalid.status()).toBe(400)
+ await ownPage.addInitScript(()=>{
+  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+   const canvas=document.createElement('canvas')
+   canvas.width=640
+   canvas.height=480
+   const canvasContext=canvas.getContext('2d')!
+   let frame=0
+   const paint=()=>{
+    canvasContext.fillStyle='#'+((5000+frame++*2713)%0xffffff).toString(16).padStart(6,'0')
+    canvasContext.fillRect(0,0,640,480)
+   }
+   paint()
+   const timer=setInterval(paint,80)
+   window.addEventListener('pagehide',()=>clearInterval(timer),{once:true})
+   return canvas.captureStream(12)
+  }})
+ })
+ await ownPage.reload()
+ await ownPage.getByText('Request manual verification',{exact:true}).click()
+ await ownPage.getByLabel('Photo of the ID page or side with your name and face').setInputFiles(documentFile)
+ await ownPage.getByLabel(/I consent to camera captures/).check()
+ await ownPage.getByRole('button',{name:'Start camera check'}).click()
+ await ownPage.waitForFunction(()=>Boolean(document.querySelector('video')?.videoWidth))
+ await ownPage.getByRole('button',{name:'Capture first selfie'}).click()
+ await expect(ownPage.getByText(/Turn your head slightly/)).toBeVisible()
+ await ownPage.waitForFunction(()=>Boolean(document.querySelector('video')?.videoWidth))
+ await ownPage.getByRole('button',{name:'Capture second selfie'}).click()
+ await ownPage.getByRole('button',{name:'Submit identity check'}).click()
+ await expect(ownPage.getByRole('heading',{name:'ID review pending'})).toBeVisible()
+ await view()
+ await expect(page.getByText('Verified User',{exact:true})).toHaveCount(0)
+ const selected=conn.prepare('SELECT id FROM identity_checks WHERE owner=?').get(candidate.id) as {id:string}
+ const image='/api/identity/documents/'+selected.id+'/front'
+ expect((await candidate.request.get(image)).status()).toBe(404)
+ expect((await page.request.get(image)).status()).toBe(404)
+ expect((await other.request.get(image)).headers()['content-type']).toBe('image/jpeg')
+ const reviewPage=await other.context.newPage()
+ await reviewPage.goto('/admin')
+ await expect(reviewPage.getByRole('heading',{name:'Identity review queue'})).toBeVisible()
+ await expect(reviewPage.getByRole('link',{name:'Open photo ID'})).toBeVisible()
+ await post(candidate.request,'admin-identity',{id:selected.id,decision:'verified',photo_id:'yes',face_match:'yes'},403)
+ await post(other.request,'admin-identity',{id:selected.id,decision:'verified',face_match:'yes'},400)
+ await post(other.request,'admin-identity',{id:selected.id,decision:'verified',photo_id:'yes'})
+ await view()
+ await expect(page.getByText('Verified User',{exact:true})).toBeVisible()
+ await expect(page.getByText('Face Verified',{exact:true})).toHaveCount(0)
+ await post(other.request,'admin-identity',{id:selected.id,decision:'verified',face_match:'yes'})
+ expect((await other.request.get(image)).status()).toBe(404)
+ expect(conn.prepare('SELECT 1 FROM identity_evidence WHERE check_id=?').get(selected.id)).toBeUndefined()
+ await view()
+ await expect(page.getByText('Face Verified',{exact:true})).toBeVisible()
+ await post(candidate.request,'project',{title:'One-time spreadsheet cleanup',detail:'Isolated test brief',skills:'Data analysis',category:'Finance',currency:'USD',deadline:new Date(Date.now()+86400000*10).toISOString().slice(0,10),short_gig:'yes',gig_hours:'2',gig_rate:'5'})
+ await page.goto('/marketplace?gigs=1')
+ await expect(page.getByRole('heading',{name:'One-time spreadsheet cleanup'})).toBeVisible()
+ await post(candidate.request,'profile',{...profile,name:'New Identity Name'})
+ await view()
+ await expect(page.getByText('Verified User',{exact:true})).toHaveCount(0)
+ conn.close()
+ await Promise.all([candidate.context.close(),other.context.close()])
+})
+
+test('Automated document and face approval stay separate and bound to the correct account',()=>{
+ const expected={session:'session',owner:'account',workflow:'workflow',name:'Ada Example'}
+ const decision={
+  session_id:expected.session,vendor_data:expected.owner,workflow_id:expected.workflow,session_kind:'user',status:'Approved',
+  id_verifications:[{status:'Approved',full_name:'Ada Example'}],
+  liveness_checks:[{status:'Approved'}],face_matches:[{status:'Approved'}],
+ }
+ expect(evaluateIdentity(decision,expected).status).toBe('verified')
+ expect(evaluateIdentity({...decision,liveness_checks:[]},expected)).toMatchObject({status:'verified',faceVerified:false})
+ expect(evaluateIdentity({...decision,face_matches:[]},expected)).toMatchObject({status:'verified',faceVerified:false})
+ expect(evaluateIdentity({...decision,status:'In Review',id_verifications:[]},expected).status).toBe('pending')
+ expect(evaluateIdentity(decision,{...expected,name:'Another Person'}).status).toBe('changes')
+ expect(()=>evaluateIdentity(decision,{...expected,owner:'different account'})).toThrow()
+})
+
+test('The reserved admin email requires a one-time invitation',async({page})=>{
+ const email='owner-fixture@skillbridge.test'
+ await post(page.request,'register',{email,name:'Owner Fixture',password},403)
+ await page.goto('/register#admin-invite='+'A'.repeat(43))
+ await expect(page.getByText(/Administrator invitation detected/)).toBeVisible()
+ await page.getByLabel('Full name').fill('Owner Fixture')
+ await page.getByLabel('Email address').fill(email)
+ await page.getByLabel('Password',{exact:true}).fill(password)
+ await page.getByRole('button',{name:'Create account'}).click()
+ await page.getByRole('button',{name:'I’ve saved it'}).click()
+ await expect(page.getByRole('heading',{name:'Administration'})).toBeVisible()
+ expect(new URL(page.url()).hash).toBe('')
 })

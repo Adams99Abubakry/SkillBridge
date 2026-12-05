@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useState,type ReactNode } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion,useReducedMotion } from 'framer-motion'
 import { ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Check, Crosshair, FolderKanban, Search, SlidersHorizontal, UserRound } from 'lucide-react'
@@ -14,7 +14,7 @@ const paths=[
  {label:'Freelancers',title:'Take on a project you can deliver.',copy:'Browse briefs, submit proposals, and manage delivery through milestones.',href:'/marketplace',action:'Browse freelance work',icon:FolderKanban},
  {label:'Employers',title:'See the evidence behind an application.',copy:'Review portfolios and credentials, shortlist talent, and track your pipeline.',href:'/employer',action:'Explore employer tools',icon:Search},
 ]
-export function Landing({signed,official}:{signed:boolean;official:number}){
+export function Landing({signed,official,opportunities}:{signed:boolean;official:number;opportunities?:ReactNode}){
  const reduce=useReducedMotion()
  const [selected,select]=useState(0)
  const panel=modes[selected]
@@ -45,6 +45,7 @@ export function Landing({signed,official}:{signed:boolean;official:number}){
   <Link href="/jobs"><span className="pin-dot"/>{official?official.toLocaleString('en-NG')+' official job listings':'Official job listings'}</Link>
   <Link className="intro-scroll" href="#how">How it works <ArrowDown size={15}/></Link>
  </div></div>
+ {opportunities}
  <section id="how" className="wrap landing-section">
   <div className="landing-heading"><p className="eyebrow">WORKFLOWS</p><h2>Find your way in.</h2></div>
   <div className="step-grid">{paths.map(({title,label,copy,icon:Icon,href,action},index)=><motion.article key={label} initial={reduce?false:{opacity:.88,y:8}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.25}} transition={{duration:.33,delay:reduce?0:index*.06}}><div><Icon size={22}/><span>{label}</span></div><h3>{title}</h3><p>{copy}</p><Link className="text-link" href={href}>{action} <ArrowUpRight size={16}/></Link></motion.article>)}</div>

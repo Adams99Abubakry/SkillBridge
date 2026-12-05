@@ -1,10 +1,16 @@
+import { canUseAdminInvite,redeemAdminInvite,reservedAdminEmail } from '@/lib/admin-invite'
+import { BodyTooLarge,boundedBody } from '@/lib/request-body'
+import { diditEnabled,providerSession,refreshDidit,startDidit } from '@/lib/didit'
+import { randomInt } from 'node:crypto'
+import { identityCheck,identityStatus,awaitingIdentityReview,identityDocuments,identityReasons,IDENTITY_RETENTION_DAYS,reviewerAvailable } from '@/lib/identity'
+import { discardIdentityEvidence,storeIdentityEvidence,verifiedImage } from '@/lib/identity-files'
 import { closingPrompt,interviewPrompt,interviewRubric,nextInterviewPrompt,type InterviewPrompt,type InterviewTurn } from '@/lib/interview'
 import { judgeAnswer } from '@/lib/interview-model'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { current, createSession, limit, matches, passwordHash, sessionCookie, token } from '@/lib/auth'
 import { audit,digest,id,notify,row,run,rows,transaction,withMutation,StateConflict,type RecordRow } from '@/lib/db'
-import { issue } from '@/lib/assessment'
+import { hasPassedAssessment,issue,PASSING_SCORE } from '@/lib/assessment'
 import { catalogOnly } from '@/lib/hosting'
 import { deleteResumeObject,privateObjectsEnabled,resumeBytes,saveResumeObject } from '@/lib/resume-storage'
 import { extractPdf } from '@/lib/resume'
@@ -23,35 +29,53 @@ const response=(body:object,status=200)=>NextResponse.json(body,{status,headers:
 const millis=()=>Date.now()
 const currencyFormat=(value:string)=>/^[A-Z]{3}$/.test(value)
 function setSession(request:NextRequest,result:NextResponse,value:string,maxAge=30*86400){
-  result.cookies.set(sessionCookie,value,{httpOnly:true,sameSite:'lax',secure:request.nextUrl.protocol==='https:'||request.headers.get('x-forwarded-proto')==='https',path:'/',maxAge})
+  result.cookies.set(sessionCookie,value,{httpOnly:true,sameSite:'lax',secure:process.env.VERCEL==='1'||request.nextUrl.protocol==='https:'||request.headers.get('x-forwarded-proto')==='https',path:'/',maxAge})
   return result
 }
 
 export async function POST(request:NextRequest){
   if(catalogOnly)return response({message:'Account storage is unavailable. Try again later.'},503)
+  let uploadedIdentity:string|null=null
+  let expiredIdentity:string[]=[]
+  const cleanup=(locations:string[])=>discardIdentityEvidence(locations).catch(()=>console.error('Identity evidence cleanup deferred'))
   try{
     const origin=request.headers.get('origin')
-    const host=request.headers.get('host')
-    const forwardedHost=request.headers.get('x-forwarded-host')
-    check(origin && [host,forwardedHost].includes(new URL(origin).host),'Request origin is invalid.',403)
-    check(Number(request.headers.get('content-length'))<=6*1024*1024,'The upload is too large.',413)
-    const form=await request.formData()
+    const canonical=process.env.PUBLIC_APP_URL
+    const sameOrigin=canonical?origin===new URL(canonical).origin:
+      Boolean(origin&&[request.nextUrl.origin,'http://'+request.headers.get('host'),'https://'+request.headers.get('host')].includes(new URL(origin).origin))
+    check(sameOrigin,'Request origin is invalid.',403)
+    const type=request.headers.get('content-type')||''
+    check(/^application\/x-www-form-urlencoded(?:;|$)|^multipart\/form-data(?:;|$)/i.test(type),'Unsupported request format.',415)
+    const form=await new Response(await boundedBody(request,6*1024*1024),{headers:{'Content-Type':type}}).formData()
     const retries=['register','login','recover','profile','start-assessment','interview','logout','close-account'].includes(String(form.get('_action')))?2:0
     for(let attempt=0;;attempt++){
-      try{return await withMutation(()=>handleAction(request,form))}
+      try{
+        expiredIdentity=[]
+        const result=await withMutation(()=>handleAction(request,form,{
+          upload:(location:string|null)=>{uploadedIdentity=location},
+          retire:(location:unknown)=>{if(typeof location==='string')expiredIdentity.push(location)},
+        }))
+        if(result.ok)await cleanup(expiredIdentity)
+        else if(uploadedIdentity)await cleanup([uploadedIdentity])
+        return result
+      }
       catch(error){
         if(!(error instanceof StateConflict)||attempt>=retries)throw error
         await new Promise(resolve=>setTimeout(resolve,55*(attempt+1)))
       }
     }
   }catch(error){
+    if(error instanceof BodyTooLarge)return response({message:'The upload is too large.'},413)
     if(error instanceof ActionError)return response({message:error.message},error.code)
-    if(error instanceof StateConflict)return response({message:'The workspace was busy. Please try saving again.'},409)
+    if(error instanceof StateConflict){
+      if(uploadedIdentity)await cleanup([uploadedIdentity])
+      return response({message:'The workspace was busy. Please try saving again.'},409)
+    }
     console.error('SkillBridge persistence failed',error instanceof Error?error.name:'Unknown')
     return response({message:'Could not save your changes. Please try again.'},503)
   }
 }
-async function handleAction(request:NextRequest,form:FormData){
+async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(location:string|null)=>void;retire:(location:unknown)=>void}){
   try{
     const text=(key:string,max=3000)=>String(form.get(key)??'').trim().slice(0,max)
     const required=(key:string,max=3000)=>{const value=text(key,max);check(value,'Complete the required fields.');return value}
@@ -72,9 +96,12 @@ async function handleAction(request:NextRequest,form:FormData){
       const address=email()
       check(limit('auth-ip:'+digest(ip),30,900000)&&limit('auth:'+digest(address),10,900000),'Too many attempts. Try again in 15 minutes.',429)
       const user=row('SELECT * FROM users WHERE email=?',address)
+      const invitation=text('admin_invite',64)
       if(action==='register'){
         const name=required('name',80)
         check(!user,'An account already exists for this email.',409)
+        const adminRegistration=address===reservedAdminEmail()
+        check(!adminRegistration||canUseAdminInvite(address,invitation),'This address requires an active administrator invitation.',403)
         const hash=await passwordHash(password())
         const recovery=token()
         const owner=id()
@@ -82,15 +109,22 @@ async function handleAction(request:NextRequest,form:FormData){
         const session=transaction(()=>{
           run('INSERT INTO users(id,email,password,recovery,created) VALUES(?,?,?,?,?)',owner,address,hash,digest(recovery),millis())
           run('INSERT INTO profiles(id,slug,name) VALUES(?,?,?)',owner,slug+'-'+owner.slice(0,8),name)
+          if(adminRegistration)check(redeemAdminInvite(owner,address,invitation),'The administrator invitation is no longer available.',403)
           audit(owner,'Registration',owner)
           return createSession(owner,device)
         })
-        return setSession(request,ok('Your account is ready.','/workspace-profile',{recovery}),session)
+        return setSession(request,ok('Your account is ready.',adminRegistration?'/admin':'/workspace-profile',{recovery,...(adminRegistration?{adminClaimed:true}:{})}),session)
       }
       if(action==='login'){
         check(await matches(String(form.get('password')??'').slice(0,128),user?.password)&&user,'Email or password is incorrect.',401)
-        audit(user.id,'Successful sign-in',user.id)
-        return setSession(request,ok('Signed in.','/dashboard'),createSession(user.id,device))
+        const {session,upgraded}=transaction(()=>{
+          const active=requireRow(row('SELECT password FROM users WHERE id=?',user.id))
+          check(active.password===user.password,'Your password changed. Sign in again.',409)
+          const upgraded=Boolean(invitation&&redeemAdminInvite(user.id,address,invitation))
+          audit(user.id,'Successful sign-in',user.id)
+          return {session:createSession(user.id,device),upgraded}
+        })
+        return setSession(request,ok(upgraded?'Administrator access is ready.':'Signed in.',upgraded?'/admin':'/dashboard',upgraded?{adminClaimed:true}:undefined),session)
       }
       const code=digest(required('code',150))
       if(!user || user.recovery!==code){
@@ -119,6 +153,76 @@ async function handleAction(request:NextRequest,form:FormData){
       audit(user.id,'Session revoked',user.id)
       return ok('Session revoked.')
     }
+    if(action==='identity-instant-start'||action==='identity-instant-refresh'){
+      check(diditEnabled(),'Instant identity verification is awaiting provider setup.',503)
+      const active=providerSession(user.id)
+      if(action==='identity-instant-refresh'){
+        check(active&&active.status!=='withdrawn','There is no identity session to check.',404)
+        check(limit('identity-status:'+user.id,15,60000),'Wait a moment before checking again.',429)
+        try{return ok('Identity status checked.',undefined,{verification:await refreshDidit(active.session_id)})}
+        catch{throw new ActionError('The identity service is unavailable. Try again shortly.',503)}
+      }
+      check(!identityStatus(user.id).face,'Your ID and face are already verified.',409)
+      check(limit('identity-provider:'+user.id,4,3600000),'Too many verification attempts. Try again in an hour.',429)
+      try{return ok('Opening secure verification.',undefined,{external:await startDidit(user.id,user.name)})}
+      catch{throw new ActionError('Could not start the identity service. Try again later.',503)}
+    }
+    if(action==='identity-challenge'||action==='identity-submit'){
+      check(reviewerAvailable(user.id),'Identity verification is unavailable while no reviewer is assigned.',503)
+      const previous=identityCheck(user.id)
+      check(!awaitingIdentityReview(previous,millis())&&!identityStatus(user.id).face,'You already have an active identity check.',409)
+      if(action==='identity-challenge'){
+        check(limit('identity-camera:'+user.id,10,3600000),'Too many attempts. Try again in an hour.',429)
+        const challenge=token()
+        const direction=randomInt(2)===0?'left':'right'
+        run('INSERT OR REPLACE INTO identity_challenges VALUES(?,?,?,?)',user.id,digest(challenge),direction,millis()+10*60*1000)
+        return ok('Camera check started.',undefined,{challenge,direction})
+      }
+      check(limit('identity-submit:'+user.id,5,3600000),'Too many submissions. Try again in an hour.',429)
+      check(form.get('consent')==='yes','Consent is required before you can submit identity images.')
+      const document=required('document_type',30)
+      check(Object.hasOwn(identityDocuments,document),'Choose a supported government photo ID.')
+      const challenge=digest(required('challenge',150))
+      const proof=requireRow(row('SELECT * FROM identity_challenges WHERE owner=? AND token_hash=? AND expires>?',user.id,challenge,millis()),'Camera check expired. Start a new camera check.')
+      const [documentImage,front,pose]=await Promise.all([
+        verifiedImage(form.get('document'),'document'),verifiedImage(form.get('front'),'front'),verifiedImage(form.get('pose'),'pose'),
+      ])
+      check(documentImage&&front&&pose,'Upload a readable photo ID and capture both camera selfies.')
+      check(!front.equals(pose),'Capture two different camera photos.')
+      const checkId=id()
+      const stored=await storeIdentityEvidence(checkId,{document:documentImage,front,pose})
+      evidence.upload(stored.location)
+      transaction(()=>{
+        check(run('DELETE FROM identity_challenges WHERE owner=? AND token_hash=? AND expires>?',user.id,challenge,millis()).changes,'Camera check expired. Start a new camera check.',409)
+        const before=identityCheck(user.id)
+        check(!awaitingIdentityReview(before,millis())&&!identityStatus(user.id).face,'You already have an active identity check.',409)
+        if(before){
+          evidence.retire(row('SELECT location FROM identity_evidence WHERE check_id=?',before.id)?.location)
+          run('DELETE FROM identity_checks WHERE id=?',before.id)
+        }
+        run("INSERT INTO identity_checks(id,owner,name,document,direction,status,created,expires) VALUES(?,?,?,?,?,?,?,?)",
+          checkId,user.id,user.name,document,proof.direction,before?.status==='verified'&&before.name===user.name?'verified':'pending',millis(),millis()+IDENTITY_RETENTION_DAYS*86400000)
+        run('INSERT INTO identity_evidence VALUES(?,?,?)',checkId,stored.location,stored.bytes)
+        audit(user.id,'Identity check submitted',checkId)
+      })
+      return ok('ID and selfies submitted for review.','/identity')
+    }
+    if(action==='identity-withdraw'){
+      const previous=identityCheck(user.id)
+      const provider=providerSession(user.id)
+      check(previous?.status==='pending'||previous?.status==='verified'||provider?.status==='pending'||provider?.status==='verified','There is no active identity check.',409)
+      transaction(()=>{
+        if(previous){
+          evidence.retire(row('SELECT location FROM identity_evidence WHERE check_id=?',previous.id)?.location)
+          run('DELETE FROM identity_evidence WHERE check_id=?',previous.id)
+          run("UPDATE identity_checks SET status='withdrawn',reason=NULL,decided=? WHERE id=?",millis(),previous.id)
+        }
+        run("UPDATE identity_provider_sessions SET status='withdrawn',reason=NULL,changed=? WHERE owner=?",millis(),user.id)
+        run('DELETE FROM identity_challenges WHERE owner=?',user.id)
+        audit(user.id,'Identity check withdrawn',previous?.id||provider?.session_id)
+      })
+      return ok('Identity verification withdrawn.')
+    }
     if(action==='close-account'){
       check(required('confirmation',12)==='DELETE','Type DELETE to confirm account deletion.')
       check(limit('security:'+user.id,8,900000),'Too many security attempts.',429)
@@ -131,6 +235,7 @@ async function handleAction(request:NextRequest,form:FormData){
       const objects=rows('SELECT o.url FROM resume_objects o JOIN resumes r ON o.resume=r.id WHERE r.owner=?',user.id)
       check(!objects.length,'Remove your uploaded resumes before closing your account.',409)
       transaction(()=>{
+        evidence.retire(row('SELECT e.location FROM identity_evidence e JOIN identity_checks i ON i.id=e.check_id WHERE i.owner=?',user.id)?.location)
         check(run('DELETE FROM users WHERE id=? AND password=?',user.id,account.password).changes,'Account changed. Try again.',409)
         run('DELETE FROM rate_limits WHERE key=? OR key=? OR key=?','auth:'+digest(user.email),'security:'+user.id,'write:'+user.id)
         audit(null,'Member closed their account',null)
@@ -172,8 +277,22 @@ async function handleAction(request:NextRequest,form:FormData){
       check(!row('SELECT id FROM profiles WHERE slug=? AND id<>?',slug,user.id),'That public profile URL is already in use.')
       const role=required('career_role',40)
       check(careers.some(career=>career.id===role),'Choose a target role or career field.')
-      run(`UPDATE profiles SET slug=?,name=?,headline=?,bio=?,location=?,country=?,skills=?,availability=?,work=?,level=?,
-        years=?,industry=?,employment=?,interests=?,contact=?,avatar=?,public=?,career_role=? WHERE id=?`,slug,required('name',80),text('headline',120),text('bio'),text('location',100),required('country',80),text('skills',400),text('availability',50),text('work',30),text('level',50),integer('years',0,80),text('industry',100),text('employment',100),text('interests',400),url('contact'),url('avatar'),form.has('public')?1:0,role,user.id)
+      const name=required('name',80)
+      transaction(()=>{
+        run(`UPDATE profiles SET slug=?,name=?,headline=?,bio=?,location=?,country=?,skills=?,availability=?,work=?,level=?,
+          years=?,industry=?,employment=?,interests=?,contact=?,avatar=?,public=?,career_role=? WHERE id=?`,slug,name,text('headline',120),text('bio'),text('location',100),required('country',80),text('skills',400),text('availability',50),text('work',30),text('level',50),integer('years',0,80),text('industry',100),text('employment',100),text('interests',400),url('contact'),url('avatar'),form.has('public')?1:0,role,user.id)
+        if(name!==user.name){
+          const previous=identityCheck(user.id)
+          if(previous&&(previous.status==='verified'||previous.status==='pending')){
+            evidence.retire(row('SELECT location FROM identity_evidence WHERE check_id=?',previous.id)?.location)
+            run('DELETE FROM identity_evidence WHERE check_id=?',previous.id)
+            run("UPDATE identity_checks SET status='changes',reason='name',decided=? WHERE id=?",millis(),previous.id)
+            audit(user.id,'Identity check reset after name change',previous.id)
+          }
+          run("UPDATE identity_provider_sessions SET status='withdrawn',reason=NULL,changed=? WHERE owner=?",millis(),user.id)
+          run('DELETE FROM identity_challenges WHERE owner=?',user.id)
+        }
+      })
       return ok('Profile saved.')
     }
     if(action==='education'||action==='experience'){
@@ -321,6 +440,7 @@ async function handleAction(request:NextRequest,form:FormData){
         })
         return ok('Saved jobs updated.')
       }
+      check(hasPassedAssessment(user.id),'Pass at least one assessment with a score of '+PASSING_SCORE+'% to apply for jobs.',403)
       check(!job.url&&job.company,'Apply through the official link for external jobs.')
       const hiring=requireRow(row('SELECT owner FROM companies WHERE id=? AND status=?',job.company,'Verified'))
       check(hiring.owner!==user.id,'You cannot apply to your own job.')
@@ -358,11 +478,21 @@ async function handleAction(request:NextRequest,form:FormData){
       check(Date.parse(deadline+'T23:59:59+01:00')>millis(),'Choose a future deadline.')
       const currency=required('currency',3).toUpperCase()
       check(currencyFormat(currency),'Enter a three-letter currency code.')
-      run(`INSERT INTO projects(id,owner,title,detail,category,skills,budget,currency,deadline,created) VALUES(?,?,?,?,?,?,?,?,?,?)`,id(),user.id,required('title',120),required('detail'),required('category',100),required('skills',200),integer('budget',1,100000000000),currency,deadline,millis())
+      const short=form.get('short_gig')==='yes'
+      if(short)check(identityStatus(user.id).document,'Verify your photo ID before posting a short gig.',403)
+      const hours=short?integer('gig_hours',1,12):0
+      const hourly=short?integer('gig_rate',1,10000000):0
+      const budget=short?hours*hourly:integer('budget',1,100000000000)
+      const projectId=id()
+      transaction(()=>{
+        run(`INSERT INTO projects(id,owner,title,detail,category,skills,budget,currency,deadline,created) VALUES(?,?,?,?,?,?,?,?,?,?)`,projectId,user.id,required('title',120),required('detail'),required('category',100),required('skills',200),budget,currency,deadline,millis())
+        if(short)run('INSERT INTO short_gigs VALUES(?,?,?)',projectId,hours,hourly)
+      })
       return ok('Project published.')
     }
     if(action==='proposal'){
       const project=requireRow(row("SELECT * FROM projects WHERE id=? AND status='Open'",target))
+      if(row('SELECT project FROM short_gigs WHERE project=?',target))check(identityStatus(project.owner).document,'The short gig is unavailable while the client’s identity is unverified.',403)
       check(project.owner!==user.id,'You cannot bid on your own project.')
       check(Date.parse(project.deadline+'T23:59:59+01:00')>millis(),'This project is closed to proposals.')
       const portfolio=text('portfolio',100)
@@ -504,6 +634,31 @@ async function handleAction(request:NextRequest,form:FormData){
           run('UPDATE companies SET status=? WHERE id=?',status,target)
           if(status!=='Verified')run('UPDATE jobs SET active=0 WHERE company=?',target)
           notify(record.owner,'Company verification status: '+status+'.','/employer')
+        }else if(action==='admin-identity'){
+          const review=requireRow(row(`SELECT i.*,p.name AS current_name FROM identity_checks i JOIN profiles p ON p.id=i.owner
+            JOIN identity_evidence e ON e.check_id=i.id WHERE i.id=? AND (i.status='pending' OR (i.status='verified' AND i.face_verified=0)) AND i.expires>?`,target,millis()))
+          check(review.owner!==user.id,'You cannot review your own identity.',403)
+          const decision=required('decision',20)
+          check(['verified','changes'].includes(decision),'Choose a review decision.')
+          let reason:null|string=null
+          if(decision==='verified'){
+            check(review.name===review.current_name,'The profile name changed. Ask the member to submit again.',409)
+            check(review.status==='verified'||form.get('photo_id')==='yes','Confirm the government photo ID to award the Verified User badge.')
+            if(review.status==='verified')check(form.get('face_match')==='yes','Confirm the camera selfie checks.')
+          }else{
+            reason=required('reason',20)
+            check(Object.hasOwn(identityReasons,reason)&&(review.status!=='verified'||reason==='face'||reason==='pose'),'Choose a reason for requesting new evidence.')
+          }
+          const face=decision==='verified'&&form.get('face_match')==='yes'
+          const status=review.status==='verified'||decision==='verified'?'verified':'changes'
+          if(face||decision==='changes'){
+            evidence.retire(row('SELECT location FROM identity_evidence WHERE check_id=?',target)?.location)
+            run('DELETE FROM identity_evidence WHERE check_id=?',target)
+          }
+          run('UPDATE identity_checks SET status=?,face_verified=?,reviewer=?,decided=?,reason=? WHERE id=?',status,face?1:0,user.id,millis(),reason,target)
+          notify(review.owner,decision==='changes'?'Your identity check needs new evidence.':
+            review.status==='verified'?'Your face verification is complete.':
+            'Your photo ID was approved. Your public profile can now show a Verified User badge.','/identity')
         }else if(action==='admin-review'){
           const attempt=requireRow(row('SELECT a.*,t.skill,t.level,p.name FROM attempts a JOIN templates t ON t.id=a.template JOIN profiles p ON p.id=a.owner WHERE a.id=?',target))
           check(attempt.status==='Awaiting review'||(attempt.status==='Complete'&&attempt.review&&!attempt.review.startsWith('Resolved: ')),'No pending review.')
@@ -523,6 +678,7 @@ async function handleAction(request:NextRequest,form:FormData){
           const role=required('role')
           check(['member','admin','moderator','support'].includes(role),'Invalid role.')
           run('UPDATE users SET role=? WHERE id=?',role,target)
+          run('DELETE FROM sessions WHERE user_id=?',target)
         }else if(action==='admin-dispute'){
           check(run("UPDATE disputes SET status='Resolved' WHERE id=? AND status='Open'",target).changes,'No open dispute was found.')
         }else if(action==='admin-plan'){

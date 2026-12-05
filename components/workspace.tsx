@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { ArrowRight, AudioLines, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
+import { AdminInvitation } from './admin-invitation'
 import { ActionForm } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
 import { serverTime, row, rows, score,type RecordRow } from '@/lib/db'
@@ -14,6 +15,7 @@ export function AuthPage({mode,oauthFailed=false}:{mode:string;oauthFailed?:bool
  const providers=process.env.PUBLIC_APP_URL?oauthProviders():[]
  if(catalogOnly)return <section className="wrap public-content"><Title title="Explore the SkillBridge preview" description="Account registration and sign-in are unavailable in this catalog preview."/><div className="button-row"><Link className="btn primary" href="/assessments">Browse assessments <ArrowRight size={16}/></Link><Link className="btn outline" href="/jobs">Browse official jobs</Link></div></section>
  return <div className="auth-layout wrap"><section className="auth-story"><span className="eyebrow"><ShieldCheck size={18}/> YOUR NEXT OPPORTUNITY</span><h2>Show what<br/> you can do.</h2><p>Put your skills, work and verified achievements in one place.</p></section><section className="auth-panel"><Title title={signup?'Create your account':recover?'Recover your account':'Welcome back'} description={signup?'Build your professional identity on SkillBridge.':recover?'Use your saved recovery code to set a new password.':'Sign in to your SkillBridge workspace.'}/>{oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Use your original sign-in method or try again.</p>}{!recover&&providers.length>0&&<div className="button-row">{providers.map(provider=><a key={provider.key} className="btn outline" href={'/api/oauth/'+provider.key}>Continue with {provider.name}</a>)}</div>}<ActionForm action={mode} button={signup?'Create account':recover?'Reset password':'Log in'} arrow>
+ {!recover&&<AdminInvitation/>}
  {signup&&<Field label="Full name" name="name" required/>}<Field label="Email address" name="email" type="email" required/>{recover&&<Field label="Recovery code" name="code" required/>}
  <label>{recover?'New password':'Password'}<input name="password" type="password" minLength={signup||recover?12:undefined} maxLength={128} required autoComplete={signup||recover?'new-password':'current-password'}/></label>
  {(signup||recover)&&<small className="muted">Use 12 characters or more.</small>}

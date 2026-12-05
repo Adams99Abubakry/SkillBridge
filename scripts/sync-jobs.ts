@@ -1,7 +1,8 @@
 import { mkdirSync,writeFileSync } from 'node:fs'
 import { rows } from '../lib/db'
+import { expireIdentityEvidence } from '../lib/identity-retention'
 import { syncJobs } from '../lib/job-feeds'
-syncJobs(true).then(count=>{
+expireIdentityEvidence().catch(()=>console.error('Identity evidence cleanup deferred')).then(()=>syncJobs(true)).then(count=>{
  console.log(count,'official listings checked')
  if(!process.argv.includes('--snapshot'))return
  const listings=rows('SELECT id,organization,title,location,work,kind,level,skills,industry,source,url,checked,created FROM jobs WHERE active=1 AND source IS NOT NULL AND company IS NULL ORDER BY created DESC,id')

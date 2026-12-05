@@ -36,3 +36,13 @@ On the standalone host, an operator can grant the initial admin role with `npm r
 - Speech recognition requires consent. The app saves submitted text and leaves audio processing to the browser. Use a browser with Speech Recognition and speech synthesis support, such as a current Chrome or Edge installation, with microphone access. Captions are optional and read-only. The software track includes a JavaScript code exercise executed in a memory- and time-limited QuickJS sandbox inside a dedicated browser worker. Code is shared for review only when the candidate selects the attachment option.
 
 Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` to verify the app. Tests run against isolated data and Chromium, configured with `CHROMIUM_PATH` if necessary.
+
+## Application eligibility and identity badges
+
+Members unlock applications after a completed assessment receives a final score of 80% or higher. The application endpoint and the redirect to an official employer site both check eligibility. Browsing and saving jobs remain open.
+
+Identity verification is separate from assessment eligibility. Members use **Identity verification** in the workspace to provide a government photo ID and two camera captures. An admin reviewer checks the document, profile name, face match, and requested head turn. The **Verified User** badge appears on public profiles when the photo ID is approved. A separate Face Verified badge follows face approval.
+
+Assign a trusted administrator before accepting identity submissions. The admin CLI can operate on either standalone storage or the hosted snapshot when run with the authorized storage environment and the intended `VERCEL_ENV`. Reviewer access is limited to pending, unexpired submissions. Hosted images are encrypted and stored as private objects with a 14-day expiry. Review decisions, name changes, and withdrawals remove evidence access and schedule image deletion. The review process is a human photo comparison and does not provide certified liveness.
+
+For instant verification, configure a Didit user-verification workflow with photo ID, selfie liveness and face matching. Set `DIDIT_API_KEY`, `DIDIT_WORKFLOW_ID`, and the app's canonical `PUBLIC_APP_URL`. For real-time updates, send `status.updated` webhooks to `/api/identity/didit` and set `DIDIT_WEBHOOK_SECRET`. The app also checks the authenticated provider API after the user returns and never trusts the status in the redirect URL. The Verified User badge requires an approved document with the matching profile name. The Face Verified badge additionally requires approved liveness and face-match checks. The app stores the session reference and result, while the provider handles the images.

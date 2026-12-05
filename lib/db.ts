@@ -16,6 +16,9 @@ function initialize(db:DatabaseSync){
   db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;')
   db.exec(readFileSync(join(process.cwd(),'lib/schema.sql'),'utf8'))
   if(!db.prepare('PRAGMA table_info(profiles)').all().some(column=>column.name==='career_role'))db.exec("ALTER TABLE profiles ADD COLUMN career_role TEXT NOT NULL DEFAULT ''")
+  for(const table of ['identity_checks','identity_provider_sessions']){
+    if(!db.prepare('PRAGMA table_info('+table+')').all().some(column=>column.name==='face_verified'))db.exec('ALTER TABLE '+table+' ADD COLUMN face_verified INTEGER NOT NULL DEFAULT 0 CHECK(face_verified IN (0,1))')
+  }
   const insert = db.prepare('INSERT INTO templates VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,detail=excluded.detail,questions=excluded.questions')
   const official=process.env.VERCEL==='1'?JSON.parse(readFileSync(join(process.cwd(),'content/official-jobs.json'),'utf8')) as Array<Record<string,SQLInputValue>>:[]
   db.exec('BEGIN')

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import { expireIdentityEvidence } from '@/lib/identity-retention'
 import { syncJobs } from '@/lib/job-feeds'
 export const maxDuration=60
 export async function GET(request:Request){
@@ -6,6 +7,6 @@ export async function GET(request:Request){
  const actual=request.headers.get('authorization')||''
  const expected='Bearer '+secret
  if(!secret||actual.length!==expected.length||!timingSafeEqual(Buffer.from(actual),Buffer.from(expected)))return new Response('Unauthorized',{status:401})
- try{return Response.json({checked:await syncJobs()})}
+ try{await expireIdentityEvidence().catch(()=>console.error('Identity cleanup deferred'));return Response.json({checked:await syncJobs()})}
  catch{return new Response('Sync deferred',{status:503})}
 }
