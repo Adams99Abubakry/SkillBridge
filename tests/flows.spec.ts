@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { evaluateIdentity } from '../lib/didit'
+import { gigSource } from '../lib/gigs'
 const origin='http://127.0.0.1:3010'
 const password='testing-password-only-42'
 const db=()=>new DatabaseSync(join(process.env.SKILLBRIDGE_TEST_DATA!,'skillbridge.sqlite'))
@@ -291,9 +292,18 @@ test('Identity badge follows private ID and face review',async({browser,page})=>
  expect(conn.prepare('SELECT 1 FROM identity_evidence WHERE check_id=?').get(selected.id)).toBeUndefined()
  await view()
  await expect(page.getByText('Face Verified',{exact:true})).toBeVisible()
- await post(candidate.request,'project',{title:'One-time spreadsheet cleanup',detail:'Isolated test brief',skills:'Data analysis',category:'Finance',currency:'USD',deadline:new Date(Date.now()+86400000*10).toISOString().slice(0,10),short_gig:'yes',gig_hours:'2',gig_rate:'5'})
+ await post(candidate.request,'project',{title:'One-time spreadsheet cleanup',detail:'Isolated test brief',skills:'Data analysis',category:'Finance',currency:'USD',deadline:new Date(Date.now()+86400000*10).toISOString().slice(0,10),short_gig:'yes',gig_hours:'2',gig_rate:'5'},400)
+ conn.prepare(`INSERT INTO jobs(id,organization,title,detail,location,work,kind,level,skills,industry,min,max,currency,source,url,checked,expires,created)
+  VALUES('external-gig-fixture','Freelancer.com','External spreadsheet cleanup','Isolated test brief','See source','See source','Fixed-price gig','See source','Data analysis','Finance',10,30,'USD',?,'https://www.freelancer.com/projects/data-entry/fixture',?,?,?)`)
+  .run(gigSource,Date.now(),Date.now()+30*60*1000,Date.now())
  await page.goto('/marketplace?gigs=1')
- await expect(page.getByRole('heading',{name:'One-time spreadsheet cleanup'})).toBeVisible()
+ await expect(page.getByRole('heading',{name:'One-time spreadsheet cleanup'})).toHaveCount(0)
+ await expect(page.getByRole('heading',{name:'External spreadsheet cleanup'})).toBeVisible()
+ await page.getByRole('link',{name:'Join to view gig'}).click()
+ await expect(page.getByRole('link',{name:'Create an account',exact:true})).toBeVisible()
+ await ownPage.goto('/jobs?id=external-gig-fixture')
+ await expect(ownPage.getByRole('heading',{name:'External spreadsheet cleanup'})).toBeVisible()
+ await expect(ownPage.getByText(/pass at least one assessment/i)).toBeVisible()
  await post(candidate.request,'profile',{...profile,name:'New Identity Name'})
  await view()
  await expect(page.getByText('Verified User',{exact:true})).toHaveCount(0)
