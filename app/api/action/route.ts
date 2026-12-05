@@ -481,16 +481,9 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       check(Date.parse(deadline+'T23:59:59+01:00')>millis(),'Choose a future deadline.')
       const currency=required('currency',3).toUpperCase()
       check(currencyFormat(currency),'Enter a three-letter currency code.')
-      const short=form.get('short_gig')==='yes'
-      if(short)check(identityStatus(user.id).document,'Verify your photo ID before posting a short gig.',403)
-      const hours=short?integer('gig_hours',1,12):0
-      const hourly=short?integer('gig_rate',1,10000000):0
-      const budget=short?hours*hourly:integer('budget',1,100000000000)
-      const projectId=id()
-      transaction(()=>{
-        run(`INSERT INTO projects(id,owner,title,detail,category,skills,budget,currency,deadline,created) VALUES(?,?,?,?,?,?,?,?,?,?)`,projectId,user.id,required('title',120),required('detail'),required('category',100),required('skills',200),budget,currency,deadline,millis())
-        if(short)run('INSERT INTO short_gigs VALUES(?,?,?)',projectId,hours,hourly)
-      })
+      check(form.get('short_gig')!=='yes','Short gigs come from external sources.')
+      const budget=integer('budget',1,100000000000)
+      run(`INSERT INTO projects(id,owner,title,detail,category,skills,budget,currency,deadline,created) VALUES(?,?,?,?,?,?,?,?,?,?)`,id(),user.id,required('title',120),required('detail'),required('category',100),required('skills',200),budget,currency,deadline,millis())
       return ok('Project published.')
     }
     if(action==='proposal'){

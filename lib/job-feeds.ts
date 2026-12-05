@@ -1,7 +1,8 @@
 import { after } from 'next/server'
 import { careers } from './careers'
-import { id,row,run,transaction,withMutation } from './db'
+import { id,ready,row,run,transaction,withMutation } from './db'
 import { blobDatabase } from './hosting'
+import { gigKinds,gigSource } from './gigs'
 
 const sources=[
  ['moniepoint','Moniepoint','Financial services'],
@@ -17,9 +18,15 @@ const sources=[
  ['wikimedia','Wikimedia Foundation','Nonprofit technology'],
  ['gitlab','GitLab','Software'],
  ['cloudflare','Cloudflare','Cloud infrastructure'],
+ ['alxafrica','ALX Africa','Education and professional training'],
+ ['canonical','Canonical','Software','canonical.com'],
+ ['stripe','Stripe','Financial services','stripe.com'],
+ ['flexport','Flexport','Logistics and supply chain'],
+ ['duolingo','Duolingo','Education','careers.duolingo.com'],
+ ['datadog','Datadog','Cloud infrastructure','careers.datadoghq.com'],
 ] as const
 const boardDomains=['boards.greenhouse.io','job-boards.greenhouse.io','job-boards.eu.greenhouse.io','boards.eu.greenhouse.io']
-const interval=15*60*1000
+const interval=5*60*1000
 type Posting={id:number;title:string;absolute_url:string;updated_at:string;first_published?:string;location?:{name?:string};content?:string}
 function plain(value:string){
  return value.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|quot|#39|#x27|rsquo|ndash|mdash);/g,' ').replace(/\s+/g,' ').trim()
@@ -65,9 +72,58 @@ async function collect(){
   }
  }))
 }
+type GigPosting={
+ id:number;status:string;title:string;type:string;seo_url:string;description?:string
+ time_submitted:number;currency?:{code?:string;exchange_rate?:number}
+ budget?:{minimum?:number;maximum?:number};jobs?:Array<{name?:string}>
+ hourly_project_info?:{commitment?:{hours?:number}}
+}
+
+async function collectGigs(){
+ try{
+  const response=await fetch(gigSource+'?limit=100&job_details=true&full_description=true',{
+   cache:'no-store',signal:AbortSignal.timeout(12000),
+  })
+  if(!response.ok)throw new Error('HTTP '+response.status)
+  const payload=await response.json()
+  const projects=payload.result?.projects
+  if(payload.status!=='success'||!Array.isArray(projects)||projects.length>100)throw new Error('Unexpected gig response')
+  return (projects as GigPosting[]).flatMap(project=>{
+   if(!project||project.status!=='active'||!Number.isSafeInteger(project.id)||project.id<1||
+    typeof project.title!=='string'||!project.title.trim()||!Number.isSafeInteger(project.time_submitted)||
+    typeof project.seo_url!=='string'||!/^[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(project.seo_url))return []
+   const currency=project.currency?.code
+   const exchange=project.currency?.exchange_rate
+   const min=project.budget?.minimum
+   const max=project.budget?.maximum
+   if(!currency||!/^[A-Z]{3}$/.test(currency)||typeof exchange!=='number'||!Number.isFinite(exchange)||exchange<=0||
+    typeof min!=='number'||typeof max!=='number'||!Number.isFinite(min)||!Number.isFinite(max)||min<=0||max<min)return []
+   const hourly=project.type==='hourly'
+   const hours=project.hourly_project_info?.commitment?.hours
+   if(hourly?(max*exchange>30||!hours||hours>12):(project.type!=='fixed'||max*exchange>100))return []
+   const skills=Array.isArray(project.jobs)?project.jobs.flatMap(job=>typeof job?.name==='string'?[job.name]:[]):[]
+   return [{
+    key:'freelancer-'+project.id,title:project.title.trim().slice(0,250),
+    details:plain(typeof project.description==='string'?project.description:'').slice(0,850),
+    category:skills[0]?.slice(0,100)||'General',skills:skills.join(', ').slice(0,400),
+    kind:gigKinds[hourly?1:0],min,max,currency,
+    url:'https://www.freelancer.com/projects/'+project.seo_url.replace(/\/$/,''),
+    created:project.time_submitted*1000,
+   }]
+  })
+ }catch(error){
+  console.error('Gig source check failed:',error instanceof Error?error.message:'Unknown')
+  return null
+ }
+}
+
 let inflight:Promise<number>|undefined
 async function refresh(force:boolean){
- const boards=await collect()
+ await ready()
+ const last=Number(row('SELECT value FROM app_meta WHERE key=?','job_sync')?.value||0)
+ if(!force&&Date.now()-last<interval)return 0
+ const [boards,gigs]=await Promise.all([collect(),collectGigs()])
+ if(!boards.some(Boolean)&&!gigs)throw new Error('Opportunity sources unavailable')
  return withMutation(async()=>{
   const last=Number(row('SELECT value FROM app_meta WHERE key=?','job_sync')?.value||0)
   if(!force&&Date.now()-last<interval)return 0
@@ -92,6 +148,21 @@ async function refresh(force:boolean){
     const removed=Number(run('UPDATE jobs SET active=0 WHERE source=? AND checked<? AND active=1',endpoint,now).changes)
     if(removed)console.log(board.name,removed,'closed listings')
    }
+   if(gigs){
+    const now=Date.now()
+    run('UPDATE jobs SET active=0 WHERE source=? AND active=1',gigSource)
+    for(const gig of gigs){
+     if(row('SELECT job FROM job_moderation WHERE job=?',gig.key))continue
+     run(`INSERT INTO jobs(id,organization,title,detail,location,work,kind,level,skills,industry,source,url,min,max,currency,checked,expires,created)
+      VALUES(?,'Freelancer.com',?,?,'See source','See source',?,'See source',?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET title=excluded.title,detail=excluded.detail,kind=excluded.kind,skills=excluded.skills,
+      industry=excluded.industry,url=excluded.url,min=excluded.min,max=excluded.max,currency=excluded.currency,
+      checked=excluded.checked,expires=excluded.expires,active=1`,
+      gig.key,gig.title,gig.details||'Read the requirements on Freelancer.com.',gig.kind,gig.skills,gig.category,
+      gigSource,gig.url,gig.min,gig.max,gig.currency,now,now+30*60*1000,gig.created)
+     count++
+    }
+   }
    run('INSERT OR REPLACE INTO app_meta VALUES(?,?)','job_sync',String(Date.now()))
   })
   return count
@@ -103,8 +174,7 @@ export function syncJobs(force=false){
 }
 export function scheduleJobRefresh(){
  if(!blobDatabase)return
- const last=Number(row('SELECT value FROM app_meta WHERE key=?','job_sync')?.value||
-  row('SELECT MAX(checked) value FROM jobs WHERE source IS NOT NULL')?.value||0)
+ const last=Number(row('SELECT value FROM app_meta WHERE key=?','job_sync')?.value||0)
  if(Date.now()-last<interval||inflight)return
  after(()=>syncJobs().catch(()=>console.error('Opportunity refresh deferred')))
 }

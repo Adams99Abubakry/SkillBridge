@@ -1,9 +1,12 @@
 import { rows } from './db'
-import { identityStatus } from './identity'
-export function shortGigs(search=''){
- const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos'}).format(new Date())
- return rows(`SELECT p.id,p.owner,p.title,p.skills,p.category,p.currency,p.budget,g.hours,g.hourly_rate
-  FROM short_gigs g JOIN projects p ON p.id=g.project
-  WHERE p.status='Open' AND p.deadline>=? AND (p.title LIKE ? OR p.skills LIKE ?) ORDER BY p.created DESC LIMIT 60`,date,'%'+search+'%','%'+search+'%')
-  .filter(item=>identityStatus(item.owner).document)
+
+export const gigSource='https://www.freelancer.com/api/projects/0.1/projects/active/'
+export const gigKinds=['Fixed-price gig','Hourly gig'] as const
+
+export function externalGigs(search='',category='',limit=30){
+ const term='%'+search+'%'
+ return rows(`SELECT id,title,organization,industry,min,max,currency,kind FROM jobs
+  WHERE active=1 AND source=? AND checked>=? AND (title LIKE ? OR skills LIKE ? OR detail LIKE ?)
+  AND industry LIKE ? ORDER BY created DESC,id LIMIT ?`,
+ gigSource,Date.now()-30*60*1000,term,term,term,'%'+category+'%',limit)
 }

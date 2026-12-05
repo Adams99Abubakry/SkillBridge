@@ -4,6 +4,7 @@ import { ActionForm, RefreshOnFocus } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
 import { serverTime, row, rows, score, type RecordRow } from '@/lib/db'
 import { VerificationBadges } from './identity'
+import { gigKinds,gigSource } from '@/lib/gigs'
 import { hasPassedAssessment,PASSING_SCORE } from '@/lib/assessment'
 import { careers,relevance,roleOptions } from "@/lib/careers"
 export type Query=Record<string,string|string[]|undefined>
@@ -17,11 +18,12 @@ export function Jobs({user,query}:{user?:RecordRow;query:Query}){
  const key=param(query,'id')
  if(key&&!user)return <><Title title="Create an account to view this job" description="Sign in or register to see the full job description and application requirements."/><div className="button-row"><Link className="btn primary" href="/register">Create an account</Link><Link className="btn outline" href="/login">Sign in</Link></div></>
  const selected=key?row('SELECT * FROM jobs WHERE id=? AND '+publicJob,key,serverTime()):undefined
- if(key)return <><Title eyebrow="JOB OPPORTUNITY" title={selected?.title||'Listing unavailable'} description={selected?.organization} action={<Link className="btn outline" href="/jobs">Back to jobs</Link>}/>
- {selected?<Card icon={BriefcaseBusiness}><JobMeta job={selected}/><p className="job-description">{selected.detail}</p>{selected.min!==null&&<p>{money(selected.min,selected.currency)} – {money(selected.max,selected.currency)}</p>}
- {selected.expires&&<p>Closes {date(selected.expires)}</p>}
- {selected.url&&<p className="muted">External listing · last checked {date(selected.checked)}. Confirm eligibility and location on the employer’s site.</p>}
- {user?selected.url?hasPassedAssessment(user.id)?<a href={'/jobs/apply/'+encodeURIComponent(selected.id)} className="btn primary" target="_blank" rel="noopener noreferrer">Apply on employer site <ArrowUpRight size={17}/></a>:<ApplicationRequirement/>:<ApplicationForm job={selected} user={user}/>:<Link href="/login" className="btn primary">Sign in to apply</Link>}
+ const externalGig=selected?.source===gigSource
+ if(key)return <><Title eyebrow={externalGig?'EXTERNAL GIG':'JOB OPPORTUNITY'} title={selected?.title||'Listing unavailable'} description={selected?.organization} action={<Link className="btn outline" href={externalGig?'/marketplace?gigs=1':'/jobs'}>{externalGig?'Back to gigs':'Back to jobs'}</Link>}/>
+ {selected?<Card icon={BriefcaseBusiness}><JobMeta job={selected}/><p className="job-description">{selected.detail}</p>{selected.min!==null&&<p>{money(selected.min,selected.currency)} – {money(selected.max,selected.currency)}{selected.kind===gigKinds[1]?'/hr':''}</p>}
+ {selected.expires&&!externalGig&&<p>Closes {date(selected.expires)}</p>}
+ {selected.url&&<p className="muted">External listing · last checked {date(selected.checked)}. Confirm requirements on the original listing.</p>}
+ {user?selected.url?hasPassedAssessment(user.id)?<a href={'/jobs/apply/'+encodeURIComponent(selected.id)} className="btn primary" target="_blank" rel="noopener noreferrer">{externalGig?'Open on Freelancer.com':'Apply on employer site'} <ArrowUpRight size={17}/></a>:<ApplicationRequirement/>:<ApplicationForm job={selected} user={user}/>:<Link href="/login" className="btn primary">Sign in to apply</Link>}
  {user&&<div className="spaced"><SaveJob job={selected.id} user={user.id}/></div>}</Card>:<Card><Empty title="This listing is closed or unavailable"/></Card>}</>
  const saved=param(query,'saved')==='1'&&user
  const target=param(query,'role')
@@ -30,6 +32,7 @@ export function Jobs({user,query}:{user?:RecordRow;query:Query}){
  const filters:[string,string][]=[['location','location'],['skill','skills'],['industry','industry'],['work','work'],['kind','kind'],['level','level']]
  const where=[publicJob]
  const args:(string|number)[]=[serverTime()]
+ if(!saved){where.push('(source IS NULL OR source<>?)');args.push(gigSource)}
  if(saved){where.push('id IN (SELECT job FROM saved_jobs WHERE owner=?)');args.push(user.id)}
  if(q){where.push('(title LIKE ? OR organization LIKE ? OR skills LIKE ?)');args.push('%'+q+'%','%'+q+'%','%'+q+'%')}
  for(const [key,column] of filters){const value=param(query,key);if(value){where.push(column+' LIKE ?');args.push('%'+value+'%')}}
@@ -58,7 +61,7 @@ export function Jobs({user,query}:{user?:RecordRow;query:Query}){
  {list.length?<div className="catalog-grid">{list.map(job=><Card key={job.id} icon={BriefcaseBusiness}><p className="eyebrow">{job.organization}</p><h2>{job.title}</h2><JobMeta job={job}/><div className="button-row"><Link className="btn outline" href={'/jobs?id='+job.id}>View role <ArrowRight size={16}/></Link>{user&&<SaveJob job={job.id} user={user.id}/>}</div></Card>)}</div>:<Card><Empty title="No jobs match these filters"><Link href="/jobs" className="text-link">Clear filters <ArrowRight size={16}/></Link></Empty></Card>}
  {(page>1||page*12<total)&&<div className="button-row pagination">{page>1&&<Link className="btn outline" href={pageHref(page-1)}>Previous</Link>}<span>Page {page}</span>{page*12<total&&<Link className="btn outline" href={pageHref(page+1)}>Next <ArrowRight size={16}/></Link>}</div>}</>
 }
-function JobMeta({job}:{job:RecordRow}){return <div className="job-meta"><p><MapPin size={15}/> {job.location}</p><div className="tags"><span>{job.work}</span><span>{job.url?'Official source':'Verified employer'}</span>{job.kind!=='See source'&&<span>{job.kind}</span>}</div></div>}
+function JobMeta({job}:{job:RecordRow}){return <div className="job-meta"><p><MapPin size={15}/> {job.location}</p><div className="tags"><span>{job.work}</span><span>{job.source===gigSource?'Active on Freelancer.com':job.url?'Official source':'Verified employer'}</span>{job.kind!=='See source'&&<span>{job.kind}</span>}</div></div>}
 function SaveJob({job,user}:{job:string;user:string}){const saved=row('SELECT 1 ok FROM saved_jobs WHERE owner=? AND job=?',user,job);return <ActionForm action="save-job" id={job} inline kind="outline small" button={saved?'Remove saved job':'Save'}/>}
 function ApplicationRequirement(){
  return <div className="notice"><p>Pass at least one assessment with a score of {PASSING_SCORE}% or higher to unlock applications.</p><Link className="text-link" href="/assessments">Go to assessments <ArrowRight size={16}/></Link></div>
