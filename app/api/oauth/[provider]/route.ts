@@ -1,7 +1,7 @@
 import { NextRequest,NextResponse } from 'next/server'
 import * as oidc from 'openid-client'
 import { audit,id,row,run,transaction,withMutation } from '@/lib/db'
-import { createSession,limit,passwordHash,sessionCookie,token } from '@/lib/auth'
+import { createSession,limit,passwordHash,sessionCookie,sessionMaxAge,token } from '@/lib/auth'
 import { catalogOnly } from '@/lib/hosting'
 import { config,oauthSettings } from '@/lib/oauth'
 export async function GET(request:NextRequest,{params}:{params:Promise<{provider:string}>}){
@@ -57,7 +57,7 @@ async function oauth(request:NextRequest,provider:string){
   const session=createSession(owner,request.headers.get('user-agent')||'Unknown device')
   audit(owner,'Successful sign-in',owner)
   const result=NextResponse.redirect(new URL(account?.recovery?'/dashboard':'/security?initial=1',publicUrl))
-  result.cookies.set(sessionCookie,session,{httpOnly:true,secure,sameSite:'lax',path:'/',maxAge:30*86400})
+  result.cookies.set(sessionCookie,session,{httpOnly:true,secure,sameSite:'lax',path:'/',maxAge:sessionMaxAge})
   result.cookies.set(cookie,'',{httpOnly:true,secure,sameSite:'lax',path:callback.pathname,maxAge:0})
   return result
  }catch{return failure()}

@@ -6,7 +6,7 @@ import { identityCheck,identityStatus,awaitingIdentityReview,identityDocuments,i
 import { discardIdentityEvidence,storeIdentityEvidence,verifiedImage } from '@/lib/identity-files'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { current, createSession, limit, matches, passwordHash, sessionCookie, token } from '@/lib/auth'
+import { current, createSession, limit, matches, passwordHash, renewSession, sessionCookie, sessionMaxAge, sessionNeedsRenewal, token } from '@/lib/auth'
 import { audit,digest,id,notify,row,run,rows,transaction,withMutation,StateConflict,type RecordRow } from '@/lib/db'
 import { gradeCode } from '@/lib/code-grade'
 import { quizSnapshot } from '@/lib/role-quiz'
@@ -19,7 +19,7 @@ import { checkout,paystackEnabled,settle } from '@/lib/paystack'
 import { model } from '@/lib/ai'
 import { assignedTemplates,careers } from '@/lib/careers'
 import { emailSettings } from '@/lib/brevo'
-import { checkEmailCode,consumeEmailCode,deliverQueuedEmails,emailPurposes,issueEmailCode,type EmailPurpose } from '@/lib/email-delivery'
+import { canResetByEmail,checkEmailCode,consumeEmailCode,deliverQueuedEmails,emailPurposes,issueEmailCode,type EmailPurpose } from '@/lib/email-delivery'
 
 export const runtime='nodejs'
 export const maxDuration=60
@@ -35,7 +35,7 @@ const emailActions=new Set([
  'deliver','approve','complete','message','admin-company','admin-identity','admin-review','email-preferences',
 ])
 const currencyFormat=(value:string)=>/^[A-Z]{3}$/.test(value)
-function setSession(request:NextRequest,result:NextResponse,value:string,maxAge=30*86400){
+function setSession(request:NextRequest,result:NextResponse,value:string,maxAge=sessionMaxAge){
   result.cookies.set(sessionCookie,value,{httpOnly:true,sameSite:'lax',secure:process.env.VERCEL==='1'||request.nextUrl.protocol==='https:'||request.headers.get('x-forwarded-proto')==='https',path:'/',maxAge})
   return result
 }
@@ -55,6 +55,15 @@ export async function POST(request:NextRequest){
     check(/^application\/x-www-form-urlencoded(?:;|$)|^multipart\/form-data(?:;|$)/i.test(type),'Unsupported request format.',415)
     const form=await new Response(await boundedBody(request,6*1024*1024),{headers:{'Content-Type':type}}).formData()
     const action=String(form.get('_action'))
+    if(action==='refresh-session'){
+      const user=await current()
+      check(user,'Sign in to continue.',401)
+      const result=response({message:'Session active.'})
+      if(!sessionNeedsRenewal(Number(user.session_expiry)))return result
+      const cookie=request.cookies.get(sessionCookie)?.value
+      if(cookie&&await withMutation(async()=>renewSession(user.session)))return setSession(request,result,cookie)
+      return result
+    }
     if(action==='email-code'){
       check(emailSettings(),'Email verification is not connected yet.',503)
       const purpose=form.get('purpose') as EmailPurpose
@@ -195,7 +204,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       }
       check(emailSettings(),'Email password reset is temporarily unavailable.',503)
       const supplied=text('email_code',16)||text('code',16)
-      const proof=user&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified
+      const proof=user&&canResetByEmail(user.role,row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
         ?checkEmailCode(address,'recover',supplied):undefined
       if(!user||!proof){
         audit(user?.id??null,'Recovery rejected',user?.id??null)
@@ -203,8 +212,12 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       }
       const hash=await passwordHash(password())
       transaction(()=>{
+        const account=requireRow(row('SELECT role FROM users WHERE id=? AND email=?',user.id,address))
+        check(canResetByEmail(account.role,row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified),
+          'Email reset is unavailable for this account.',403)
         check(consumeEmailCode(address,'recover',proof),'This email code is no longer valid.',409)
         run('UPDATE users SET password=?,recovery=NULL WHERE id=?',hash,user.id)
+        run('INSERT INTO email_preferences(owner,verified) VALUES(?,1) ON CONFLICT(owner) DO UPDATE SET verified=1',user.id)
         run('DELETE FROM sessions WHERE user_id=?',user.id)
         audit(user.id,'Password reset by email',user.id)
         notify(user.id,'Your SkillBridge password was reset. Review your account security if you did not make this change.','/security',true)

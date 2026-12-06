@@ -9,6 +9,8 @@ const config: NextConfig = {
     {key:'X-Frame-Options',value:'DENY'},
     {key:'Referrer-Policy',value:'strict-origin-when-cross-origin'},
     {key:'Permissions-Policy',value:'camera=(self), microphone=(), geolocation=()'}
+  ]},{source:'/SkillBridge-Product-Tour.mp4',headers:[
+    {key:'Content-Disposition',value:'attachment; filename="SkillBridge-Product-Tour.mp4"'},
   ]}]}
 }
 export default config

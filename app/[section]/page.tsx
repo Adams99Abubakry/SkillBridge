@@ -14,6 +14,7 @@ const sections=['login','register','recover','dashboard','workspace-profile','as
 const open=['jobs','marketplace','employer','verify','privacy','terms','contact','login','register','recover']
 export default async function Section({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Query>}){
  const [{section},query,user]=await Promise.all([params,searchParams,current()])
+ if(user&&['login','register','recover'].includes(section))redirect('/dashboard')
  if(!sections.includes(section))notFound()
  if(section==='verify'&&param(query,'id'))redirect('/verify/'+encodeURIComponent(param(query,'id')))
  if(!open.includes(section)&&!user)redirect('/login')

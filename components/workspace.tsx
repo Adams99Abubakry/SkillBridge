@@ -28,7 +28,7 @@ export function AuthPage({mode,oauthFailed=false}:{mode:string;oauthFailed?:bool
   </aside>
   <section className="auth-panel">
    <Title title={signup?'Create your account':recover?'Reset your password':'Welcome back'}
-    description={signup?'Start with your name and email.':recover?'Enter your verified email address and choose a new password. We’ll email you a one-time code.':'Sign in to your SkillBridge workspace.'}/>
+    description={signup?'Start with your name and email.':recover?'Enter your account email address and choose a new password. We’ll email you a one-time code.':'Sign in to your SkillBridge workspace.'}/>
    {oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Try again or sign in with your password.</p>}
    {recover&&!emailEnabled?<p className="notice">Email password reset is temporarily unavailable.</p>:<ActionForm action={mode}
     button={signup?'Create account':recover?'Send reset code':'Log in'} emailVerification={emailEnabled&&(signup||recover)?signup?'register':'recover':undefined} arrow>

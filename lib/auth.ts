@@ -7,7 +7,8 @@ import { digest, ready, row, run, transaction } from './db'
 
 const derive = promisify(scrypt)
 export const sessionCookie = 'sb_session'
-const ttl = 30*86400000
+export const sessionMaxAge=30*86400
+const ttl=sessionMaxAge*1000
 export const token = ()=>randomBytes(32).toString('base64url')
 export async function passwordHash(password:string){
   const salt = randomBytes(16).toString('hex')
@@ -23,7 +24,7 @@ export async function current(){
   const cookie=(await cookies()).get(sessionCookie)?.value
   await ready(Boolean(cookie))
   if(!cookie) return undefined
-  return row(`SELECT p.*,u.email,u.role,s.token AS session FROM sessions s JOIN users u ON u.id=s.user_id
+  return row(`SELECT p.*,u.email,u.role,s.token AS session,s.expiry AS session_expiry FROM sessions s JOIN users u ON u.id=s.user_id
     JOIN profiles p ON p.id=u.id WHERE s.token=? AND s.expiry>?`,digest(cookie),Date.now())
 }
 export async function requireUser(){
@@ -35,6 +36,14 @@ export function createSession(owner:string,device:string){
   const value=token()
   run('INSERT INTO sessions VALUES(?,?,?,?,?)',digest(value),owner,Date.now(),Date.now()+ttl,device.slice(0,220))
   return value
+}
+export function sessionNeedsRenewal(expiry:number,now=Date.now()){
+ return expiry>now&&expiry-now<ttl/2
+}
+export function renewSession(hash:string){
+ const now=Date.now()
+ return run('UPDATE sessions SET expiry=? WHERE token=? AND expiry>? AND expiry<?',
+  now+ttl,hash,now,now+ttl/2).changes
 }
 export function limit(key:string,maximum:number,window:number){
   return transaction(()=>{

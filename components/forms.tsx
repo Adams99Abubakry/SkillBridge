@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useRef, type ReactNode, type FormEvent } from 'react'
 import { EmailCodeField, requestEmailCode } from './email-code-field'
+import { publishSessionChange } from './session-lifecycle'
 import { inviteStorageKey } from './admin-invitation'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, LoaderCircle, Moon, Sun } from 'lucide-react'
@@ -54,6 +55,11 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
       setResult(next)
       if(response.ok&&next.adminClaimed){try{sessionStorage.removeItem(inviteStorageKey)}catch{}}
       if(response.ok&&next.external){window.location.assign(next.external);return}
+      if(response.ok&&next.href&&['register','login','logout','logout-all','recover','close-account'].includes(action)){
+        publishSessionChange()
+        window.location.replace(next.href)
+        return
+      }
       if(response.ok&&!next.answer){
         if(reset)form.reset()
         if(next.href){router.push(next.href);router.refresh()}

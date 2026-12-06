@@ -398,3 +398,11 @@ body{overflow-wrap:anywhere}
 .quiz-instructions{display:grid;gap:8px;list-style:decimal;padding-inline-start:1.4rem;margin-block:0 12px}
 .quiz-card .question{user-select:none;-webkit-user-select:none}
 .quiz-card textarea{user-select:text;-webkit-user-select:text}
+
+html{scroll-padding-top:82px}
+.site-header,.workspace-top{position:sticky;top:0;z-index:20}
+.skip-link{z-index:30}
+@media(max-width:850px){
+ .shell{grid-template-rows:auto 1fr}
+ .sidebar{position:sticky;top:0;align-self:start;z-index:20}
+}

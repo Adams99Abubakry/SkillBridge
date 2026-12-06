@@ -22,13 +22,16 @@ function codeDigest(secret: string, email: string, purpose: EmailPurpose, code: 
   return createHmac('sha256', secret).update(JSON.stringify([email, purpose, code])).digest('hex')
 }
 
+export function canResetByEmail(role:string,verified:unknown){
+  return role==='member'||Boolean(verified)
+}
 export async function issueEmailCode(email: string, purpose: EmailPurpose, ipKey: string) {
   const settings = emailSettings()
   if (!settings) return 'unavailable'
   const result = await emailMutation(() => {
     if (!limit('email-code-ip:'+ipKey,12,3600000) || !limit('email-code:'+hash(email),4,3600000)) return { limit: true }
-    const user = row('SELECT u.id,p.verified FROM users u LEFT JOIN email_preferences p ON p.owner=u.id WHERE u.email=?', email)
-    if (purpose === 'register' ? user : purpose === 'recover' ? !user?.verified : !user || user.verified) return {}
+    const user = row('SELECT u.id,u.role,p.verified FROM users u LEFT JOIN email_preferences p ON p.owner=u.id WHERE u.email=?', email)
+    if (purpose === 'register' ? user : purpose === 'recover' ? !user||!canResetByEmail(user.role,user.verified) : !user || user.verified) return {}
     const previous = row('SELECT expires FROM email_codes WHERE email=? AND purpose=?', email, purpose)
     if (previous && Number(previous.expires) > Date.now() + tenMinutes - 60000) return { limit: true }
     if (!limit('brevo-code-budget',100,oneDay)) return { limit: true }
