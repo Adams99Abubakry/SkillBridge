@@ -394,3 +394,7 @@ body{overflow-wrap:anywhere}
 .identity-badge-blue{background:#1d9bf015;border-color:#1d9bf066;color:#12649c}
 [data-theme=dark] .identity-badge-blue{color:#a4d8ff}
 .identity-badge-blue svg{color:#fff;fill:#1d79c4;flex:none}
+
+.quiz-instructions{display:grid;gap:8px;list-style:decimal;padding-inline-start:1.4rem;margin-block:0 12px}
+.quiz-card .question{user-select:none;-webkit-user-select:none}
+.quiz-card textarea{user-select:text;-webkit-user-select:text}

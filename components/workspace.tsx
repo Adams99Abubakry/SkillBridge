@@ -95,7 +95,7 @@ export function Assessments({user}:{user?:RecordRow}){
  return <><Title eyebrow="DEMONSTRATE YOUR SKILLS" title="Skills assessments" description={match?'Your assessment for '+match.label+'.':'Choose a target role to get an assessment tailored to your work.'} action={<Link href="/workspace-profile" className="btn outline">{match?'Change target role':'Set target role'}</Link>}/>
  {template?<Card icon={ClipboardList} title={template.title} description={template.detail}>
   <div className="tags"><span>Multiple choice</span><span>Instant grade</span>{template.id==='quiz-software'&&<span>JavaScript exercise</span>}</div>
-  {ongoing?<Link className="btn primary" href={'/assessment/'+ongoing.id}>Resume assessment <ArrowRight size={16}/></Link>:<ActionForm action="start-assessment" id={template.id} button="Start assessment" arrow/>}
+  {ongoing?<Link className="btn primary" href={'/assessment/'+ongoing.id}>Resume assessment <ArrowRight size={16}/></Link>:<ActionForm action="start-assessment" id={template.id} button="View instructions" arrow/>}
  </Card>:<Card><Empty title="Tell us what you want to do"><Link className="text-link" href="/workspace-profile">Update your profile <ArrowRight size={16}/></Link></Empty></Card>}
  <Card title="Assessment history">{history.length?history.map(item=><Link className="list-row" key={item.id} href={'/assessment/'+item.id}><strong>{item.title}</strong><span>{item.status}{item.score!==null?' · '+item.score+'%':''}</span></Link>):<Empty title="No attempts yet"/>}</Card></>
 }

@@ -18,29 +18,36 @@ export function QuizAttempt({id,questions,technical}:{
    away=unfocused
   }
   const screenshot=(event:KeyboardEvent)=>{if(event.key==='PrintScreen')record('screenshotKey')}
-  const copy=()=>record('copy')
-  const paste=()=>record('paste')
+  const copy=(event:Event)=>{event.preventDefault();record('copy')}
+  const paste=(event:Event)=>{event.preventDefault();record('paste')}
+  const drop=(event:Event)=>event.preventDefault()
+  const beforeInput=(event:InputEvent)=>{
+   if(['insertFromPaste','insertFromPasteAsQuotation','insertFromDrop','deleteByCut'].includes(event.inputType))event.preventDefault()
+  }
   window.addEventListener('blur',checkFocus)
   window.addEventListener('focus',checkFocus)
   document.addEventListener('visibilitychange',checkFocus)
   document.addEventListener('keyup',screenshot)
-  document.addEventListener('copy',copy)
-  document.addEventListener('paste',paste)
+  document.addEventListener('copy',copy,true)
+  document.addEventListener('paste',paste,true)
+  document.addEventListener('cut',copy,true)
+  document.addEventListener('dragover',drop,true)
+  document.addEventListener('drop',drop,true)
+  document.addEventListener('beforeinput',beforeInput,true)
   return ()=>{
    window.removeEventListener('blur',checkFocus)
    window.removeEventListener('focus',checkFocus)
    document.removeEventListener('visibilitychange',checkFocus)
    document.removeEventListener('keyup',screenshot)
-   document.removeEventListener('copy',copy)
-   document.removeEventListener('paste',paste)
+   document.removeEventListener('copy',copy,true)
+   document.removeEventListener('paste',paste,true)
+   document.removeEventListener('cut',copy,true)
+   document.removeEventListener('dragover',drop,true)
+   document.removeEventListener('drop',drop,true)
+   document.removeEventListener('beforeinput',beforeInput,true)
   }
  },[])
- const total=Object.values(activity).reduce((sum,value)=>sum+value,0)
  return <section className="card quiz-card">
-  <div className="notice">
-   <p>Copy, paste and leaving the assessment tab are recorded when the browser reports them. The browser can sometimes see the Print Screen key, but system screenshots and recording may be invisible.</p>
-   {total>0&&<p role="status">Activity recorded · {activity.copy} copied · {activity.paste} pasted · {activity.focus} focus changes · {activity.screenshotKey} screenshot keys</p>}
-  </div>
   <ActionForm action="submit-assessment" id={id} button="Submit for instant grade">
    {Object.entries(activity).map(([key,value])=><input key={key} type="hidden" name={'activity_'+key} value={value}/>)}
    {questions.map((question,index)=><fieldset className="question" key={index}>

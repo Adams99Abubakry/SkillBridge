@@ -17,6 +17,7 @@ function initialize(db:DatabaseSync){
   db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;')
   db.exec(readFileSync(join(process.cwd(),'lib/schema.sql'),'utf8'))
   if(!db.prepare('PRAGMA table_info(profiles)').all().some(column=>column.name==='career_role'))db.exec("ALTER TABLE profiles ADD COLUMN career_role TEXT NOT NULL DEFAULT ''")
+  if(!db.prepare('PRAGMA table_info(attempts)').all().some(column=>column.name==='agreed_at'))db.exec('ALTER TABLE attempts ADD COLUMN agreed_at INTEGER')
   for(const table of ['identity_checks','identity_provider_sessions']){
     if(!db.prepare('PRAGMA table_info('+table+')').all().some(column=>column.name==='face_verified'))db.exec('ALTER TABLE '+table+' ADD COLUMN face_verified INTEGER NOT NULL DEFAULT 0 CHECK(face_verified IN (0,1))')
   }

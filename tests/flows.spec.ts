@@ -77,11 +77,18 @@ test('Private profiles, resume protection, score, credential verification and in
  const attempt=await post(member.request,'start-assessment',{id:'quiz-software'})
  const attemptId=attempt.href.split('/').at(-1)
  await page.goto(attempt.href)
+ await expect(page.getByRole('heading',{name:'Before you begin'})).toBeVisible()
+ await expect(page.getByRole('radio')).toHaveCount(0)
+ await post(member.request,'submit-assessment',{id:attemptId},403)
+ await page.getByRole('checkbox',{name:/read the instructions/}).check()
+ await page.getByRole('button',{name:'Start assessment'}).click()
+ await expect(page.getByRole('radio').first()).toBeVisible()
  const saved=connection.prepare('SELECT snapshot FROM attempts WHERE id=?').get(attemptId) as {snapshot:string}
  const questions=JSON.parse(saved.snapshot) as {answer:number}[]
  for(const [index,question] of questions.entries())
   await page.locator('input[name=q'+index+'][value="'+question.answer+'"]').check()
- await page.locator('textarea').dispatchEvent('paste')
+ expect(await page.locator('textarea').evaluate(element=>['copy','cut','paste','drop'].map(type=>
+  element.dispatchEvent(new Event(type,{bubbles:true,cancelable:true}))))).toEqual([false,false,false,false])
  await page.getByLabel('JavaScript code').fill('function sumPositive(values){ return values.reduce((sum,n)=>sum+(n>0?n:0),0) }')
  await page.getByRole('button',{name:'Submit for instant grade'}).click()
  await expect(page.getByRole('heading',{name:'Score · 100%'})).toBeVisible()
@@ -126,6 +133,7 @@ test('Verified hiring, proposals, milestones, messaging and administration',asyn
  const submit=async(code:string)=>{
   const attempt=await post(candidate.request,'start-assessment',{id:'quiz-software'})
   const id=attempt.href.split('/').at(-1)
+  await post(candidate.request,'accept-assessment',{id,agreement:'on'})
   const saved=connection.prepare('SELECT snapshot FROM attempts WHERE id=?').get(id) as {snapshot:string}
   const questions=JSON.parse(saved.snapshot) as {answer:number}[]
   await post(candidate.request,'submit-assessment',{id,code,...Object.fromEntries(questions.map(({answer},index)=>['q'+index,String(answer)]))})
@@ -173,6 +181,8 @@ test('Role-specific assessments require sign-in and match the member profile',as
  await post(professional.request,'start-assessment',{id:'quiz-sales'},403)
  const first=await post(professional.request,'start-assessment',{id:'quiz-finance'})
  const second=await post(another.request,'start-assessment',{id:'quiz-sales'})
+ await post(professional.request,'accept-assessment',{id:first.href.split('/').at(-1),agreement:'on'})
+ await post(another.request,'accept-assessment',{id:second.href.split('/').at(-1),agreement:'on'})
  const financePage=await professional.context.newPage()
  const servicePage=await another.context.newPage()
  await financePage.goto(first.href)

@@ -25,14 +25,25 @@ export default async function Assessment({params}:{params:Promise<{id:string}>})
  const running=attempt.status==='In progress'
  if(running&&!quiz)redirect('/assessments')
  const transcript=attempt.format==='Interview'?JSON.parse(attempt.answers) as InterviewTurn[]:[]
- const questions=running?(JSON.parse(attempt.snapshot) as Question[]).map(({prompt,options})=>({prompt,options:options!})):[]
+ const started=running&&Boolean(attempt.agreed_at)
+ const questions=started?(JSON.parse(attempt.snapshot) as Question[]).map(({prompt,options})=>({prompt,options:options!})):[]
  const graded=quiz&&!running?JSON.parse(attempt.answers) as {coding?:{passed:number;total:number}}:null
  const passed=attempt.status==='Complete'&&Number(attempt.score)>=PASSING_SCORE
  const credential=row('SELECT id FROM credentials WHERE attempt=? AND revoked IS NULL',id)
  return <Shell user={user} active="assessments">
   <Back href="/assessments" label="Back to assessments"/>
-  <Title eyebrow={attempt.skill.toUpperCase()} title={attempt.title} description={running?'Choose one answer for each question. Your score appears on submission.':attempt.status}/>
-  {running?<QuizAttempt id={id} questions={questions} technical={attempt.template==='quiz-software'}/>:<>
+  <Title eyebrow={attempt.skill.toUpperCase()} title={attempt.title} description={running?(started?'Your score appears on submission.':'Read the instructions before you begin.'):attempt.status}/>
+  {running?(started?<QuizAttempt id={id} questions={questions} technical={attempt.template==='quiz-software'}/>:<Card title="Before you begin">
+   <ol className="quiz-instructions">
+    <li>Choose one answer for each question.</li>
+    <li>Work independently and stay on this page until you submit.</li>
+    {attempt.template==='quiz-software'&&<li>Write your own JavaScript solution directly in the editor.</li>}
+    <li>Submit when you’re ready. You’ll see your results immediately.</li>
+   </ol>
+   <ActionForm action="accept-assessment" id={id} button="Start assessment">
+    <label className="checkbox"><input type="checkbox" name="agreement" required/> I’ve read the instructions and agree to follow them.</label>
+   </ActionForm>
+  </Card>):<>
    <Card icon={BadgeCheck} title={attempt.score!==null?'Score · '+attempt.score+'%':attempt.status} description={attempt.finished?'Submitted '+date(attempt.finished):undefined}>
     {attempt.status==='Awaiting review'&&<p>Your submission is ready for a human reviewer. We’ll notify you when feedback is available.</p>}
     {graded?.coding&&<p>Code tests passed · {graded.coding.passed} of {graded.coding.total}</p>}

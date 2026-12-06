@@ -104,7 +104,7 @@ export async function POST(request:NextRequest){
           :'Could not confirm your result with Didit. Use Check verification status to try again.',503)
       }
     }
-    const retries=['register','login','recover','profile','start-assessment','submit-assessment','identity-instant-start','email-preferences','logout','close-account'].includes(action)?2:0
+    const retries=['register','login','recover','profile','start-assessment','accept-assessment','submit-assessment','identity-instant-start','email-preferences','logout','close-account'].includes(action)?2:0
     for(let attempt=0;;attempt++){
       try{
         expiredIdentity=[]
@@ -414,10 +414,18 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       })
       return ok('Assessment ready.','/assessment/'+attempt)
     }
+    if(action==='accept-assessment'){
+      check(form.get('agreement')==='on','Agree to the assessment instructions to continue.')
+      const attempt=requireRow(row("SELECT id,status FROM attempts WHERE id=? AND owner=? AND template LIKE 'quiz-%'",target,user.id))
+      check(attempt.status==='In progress','This assessment is already graded.',409)
+      run('UPDATE attempts SET agreed_at=? WHERE id=? AND agreed_at IS NULL',millis(),target)
+      return ok('Assessment started.','/assessment/'+target)
+    }
     if(action==='submit-assessment'){
       const attempt=requireRow(row(`SELECT a.*,t.skill,t.level FROM attempts a JOIN templates t ON t.id=a.template
        WHERE a.id=? AND a.owner=? AND a.template LIKE 'quiz-%'`,target,user.id))
       check(attempt.status==='In progress','This assessment is already graded.',409)
+      check(attempt.agreed_at,'Agree to the assessment instructions before submitting.',403)
       check(limit('quiz:'+user.id,15,600000),'Please wait before submitting again.',429)
       const questions=JSON.parse(attempt.snapshot) as Question[]
       const selections=questions.map((question,index)=>integer('q'+index,0,question.options!.length-1))
