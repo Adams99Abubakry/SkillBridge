@@ -14,7 +14,10 @@ export function VerifiedUserBadge(){
 
 export function VerificationBadges({owner}:{owner:string}){
  const status=identityStatus(owner)
- return <>{status.document&&<VerifiedUserBadge/>}{status.face&&<span className="identity-badge"><ScanFace aria-hidden="true" size={17}/> Face Verified</span>}</>
+ if(status.document&&status.face)return <span className="identity-badge identity-badge-blue" title="Photo ID and face verified">
+  <BadgeCheck aria-hidden="true" size={20}/> Verified User
+ </span>
+ return status.document?<VerifiedUserBadge/>:null
 }
 
 export function Identity({user,returnSession}:{user:RecordRow;returnSession?:string}){
@@ -29,7 +32,7 @@ export function Identity({user,returnSession}:{user:RecordRow;returnSession?:str
  return <>
   <Title eyebrow="ACCOUNT & TRUST" title="Identity verification" description="An approved government photo ID earns the Verified User badge. Face verification appears separately."/>
   <Card icon={ScanFace} title={status.document?'Government ID approved':awaiting?'ID review pending':'Verify your identity'}>
-   {status.document&&<><div className="button-row"><VerificationBadges owner={user.id}/></div><p>The Verified User badge appears when your professional profile is public.</p><Link className="text-link" href="/workspace-profile">Profile settings</Link></>}
+   {status.document&&<><div className="button-row"><VerificationBadges owner={user.id}/></div><p>Your verification status appears on your public profile. The blue check requires both ID and face approval.</p><Link className="text-link" href="/workspace-profile">Profile settings</Link></>}
    {awaiting&&<p>{status.document?'Your camera selfies are still awaiting review.':'A reviewer will check your photo ID and camera selfies. You’ll receive a notification when the ID is approved.'}</p>}
    {!awaiting&&!status.face&&<>
     {check?.reason&&<p className="notice">{identityReasons[check.reason as keyof typeof identityReasons]||'Please submit new evidence.'}</p>}

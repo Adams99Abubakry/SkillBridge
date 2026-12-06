@@ -6,7 +6,7 @@ import { ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Che
 
 const modes=[
  {label:'Profile',icon:UserRound,title:'Set your direction',copy:'Choose a target role and add the skills and work you want employers to see.',properties:[['Role family','Finance & Accounting'],['Work preference','Remote or hybrid'],['Profile visibility','Private until published']],href:'/workspace-profile',action:'Set up a profile'},
- {label:'Assessment',icon:Crosshair,title:'Work a real scenario',copy:'Talk through a case matched to your field. The interviewer follows up based on what you say.',properties:[['Assessment','Reconcile a discrepancy'],['Format','Voice conversation'],['Review criteria','Accuracy, controls, communication']],href:'/assessments',action:'Open my assessments'},
+ {label:'Assessment',icon:Crosshair,title:'Work a real scenario',copy:'Answer questions matched to your field and see your grade right after submitting.',properties:[['Assessment','Reconcile a discrepancy'],['Format','Multiple choice'],['Skills tested','Accuracy, controls, communication']],href:'/assessments',action:'Open my assessments'},
  {label:'Opportunities',icon:BriefcaseBusiness,title:'Find work in your field',copy:'Browse official job listings, filter by career field, or see jobs ordered by your profile.',properties:[['Career field','Finance & Accounting'],['Location','Nigeria'],['Source','Official employer board']],href:'/jobs?role=finance',action:'Explore matching jobs'},
 ]
 const paths=[

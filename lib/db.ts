@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { blobDatabase,catalogOnly } from './hosting'
 import { hydrateState,mutateState,stateDatabase } from './state-store'
-import { interviewTemplates } from './interview'
+import { roleQuizTemplates } from './role-quiz'
 import { careerCases } from './careers'
 import { catalog } from './catalog'
 import { emailSettings } from './brevo'
@@ -23,7 +23,7 @@ function initialize(db:DatabaseSync){
   const insert = db.prepare('INSERT INTO templates VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,detail=excluded.detail,questions=excluded.questions')
   const official=process.env.VERCEL==='1'?JSON.parse(readFileSync(join(process.cwd(),'content/official-jobs.json'),'utf8')) as Array<Record<string,SQLInputValue>>:[]
   db.exec('BEGIN')
-  for(const t of [...catalog,...careerCases(),...interviewTemplates()])insert.run(t.id,t.skill,t.level,t.format,t.title,t.detail,JSON.stringify(t.questions),t.duration)
+  for(const t of [...catalog,...careerCases(),...roleQuizTemplates().map(template=>({...template,duration:0}))])insert.run(t.id,t.skill,t.level,t.format,t.title,t.detail,JSON.stringify(t.questions),t.duration)
   if(official.length&&!db.prepare('SELECT id FROM jobs WHERE source IS NOT NULL LIMIT 1').get()){
     const fields=['id','organization','title','detail','location','work','kind','level','skills','industry','source','url','checked','created']
     const listing=db.prepare('INSERT OR IGNORE INTO jobs('+fields.join(',')+') VALUES('+fields.map(()=>'?').join(',')+')')

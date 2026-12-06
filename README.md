@@ -20,11 +20,11 @@ Vercel uses the existing private Blob store for this pilot. An application-encry
 
 Vercel Cron checks official opportunity feeds daily. Job and marketplace visits can start a background refresh once the previous check is at least 15 minutes old. Direct projects and verified-employer listings appear as soon as they are published. External coverage depends on the approved sources in `lib/job-feeds.ts` and when each employer publishes changes. To regenerate the catalog snapshot, run `npm run sync:jobs -- --snapshot`.
 
-The hosted store is scoped to pilot traffic and has a 32 MB database limit. Higher write concurrency, larger datasets, PostgreSQL RLS, and automated backups require a managed relational database. Voice assessments use a credential-free MobileBERT model for semantic answer evaluation. The server downloads the pinned ONNX weights and verifies their checksum. No model provider receives the transcripts. For offline server use, set `SKILLBRIDGE_INTERVIEW_MODEL_DIR` to a directory containing `model.onnx`, `tokenizer.json`, and `tokenizer_config.json` from the revision pinned in `lib/interview-model.ts`.
+The hosted store is scoped to pilot traffic and has a 32 MB database limit. Higher write concurrency, larger datasets, PostgreSQL RLS, and automated backups require a managed relational database.
 
 ## Accounts and roles
 
-Register with a password, save the one-use recovery code, and select a target field on your profile. Assessments require an account. Assessments are spoken interviews assigned by career field. The interviewer uses semantic evidence checks to decide whether to ask a follow-up. A human reviewer makes the final credential decision. The career profile and job filters influence job ranking. Verified credentials reflect completed assessments, while declared profile skills remain separate.
+Register with an email verification code and select a target field on your profile. SkillBridge assigns a role-specific multiple-choice assessment and grades it immediately. The Software & IT track includes a JavaScript challenge graded in an isolated runtime. A score of at least 80% unlocks applications. The software track also requires all code tests to pass. Browser-reported clipboard and focus activity is recorded with the submission. System-level screenshots and recordings may be invisible to the browser.
 
 On the standalone host, an operator can grant the initial admin role with `npm run admin:grant -- <account-email>`. Hosted admin bootstrap requires an operator with access to the deployment state.
 
@@ -61,6 +61,6 @@ For instant verification, configure a Didit user-verification workflow with phot
 3. Verify that `PUBLIC_APP_URL` is the public HTTPS SkillBridge address. Deploy again after saving the variables.
 4. Open registration, enter an inbox you control, and select **Create account**. Look for the branded email, then enter its six-digit code. Verification starts automatically when the sixth digit is entered. Brevo shows the delivery result under **Transactional → Logs**.
 
-Users can verify an existing account address and manage optional alerts and reminders under **Notifications**. Verified addresses receive password-change and reset notices. Email recovery codes and saved recovery codes both work on the recovery page. The existing daily Vercel job queues reminders for pending milestones due today or tomorrow in Lagos time and dispatches queued mail. It uses the existing `CRON_SECRET`.
+Users can verify an existing account address and manage optional alerts and reminders under **Notifications**. Verified addresses receive password-change and reset notices. Password reset uses a one-time code sent to the verified account email. The existing daily Vercel job queues reminders for pending milestones due today or tomorrow in Lagos time and dispatches queued mail. It uses the existing `CRON_SECRET`.
 
 The email HTML is generated in `lib/brevo.ts` and the logo is served at `/email-logo.png`.

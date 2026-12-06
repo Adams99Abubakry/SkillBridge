@@ -4,12 +4,13 @@ import { recheckDidit,DiditError,diditEnabled,providerSession,startDidit } from 
 import { randomInt } from 'node:crypto'
 import { identityCheck,identityStatus,awaitingIdentityReview,identityDocuments,identityReasons,IDENTITY_RETENTION_DAYS,reviewerAvailable } from '@/lib/identity'
 import { discardIdentityEvidence,storeIdentityEvidence,verifiedImage } from '@/lib/identity-files'
-import { closingPrompt,interviewPrompt,interviewRubric,nextInterviewPrompt,type InterviewPrompt,type InterviewTurn } from '@/lib/interview'
-import { judgeAnswer } from '@/lib/interview-model'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { current, createSession, limit, matches, passwordHash, sessionCookie, token } from '@/lib/auth'
 import { audit,digest,id,notify,row,run,rows,transaction,withMutation,StateConflict,type RecordRow } from '@/lib/db'
+import { gradeCode } from '@/lib/code-grade'
+import { quizSnapshot } from '@/lib/role-quiz'
+import type { Question } from '@/lib/catalog'
 import { hasPassedAssessment,issue,PASSING_SCORE } from '@/lib/assessment'
 import { catalogOnly } from '@/lib/hosting'
 import { deleteResumeObject,privateObjectsEnabled,resumeBytes,saveResumeObject } from '@/lib/resume-storage'
@@ -30,7 +31,7 @@ const passSchema=z.string().min(12).max(128)
 const response=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}})
 const millis=()=>Date.now()
 const emailActions=new Set([
- 'register','recover','password','rotate','interview','apply','application-status','proposal','award','milestone',
+ 'register','recover','password','submit-assessment','apply','application-status','proposal','award','milestone',
  'deliver','approve','complete','message','admin-company','admin-identity','admin-review','email-preferences',
 ])
 const currencyFormat=(value:string)=>/^[A-Z]{3}$/.test(value)
@@ -103,7 +104,7 @@ export async function POST(request:NextRequest){
           :'Could not confirm your result with Didit. Use Check verification status to try again.',503)
       }
     }
-    const retries=['register','login','recover','profile','start-assessment','interview','identity-instant-start','email-preferences','logout','close-account'].includes(action)?2:0
+    const retries=['register','login','recover','profile','start-assessment','submit-assessment','identity-instant-start','email-preferences','logout','close-account'].includes(action)?2:0
     for(let attempt=0;;attempt++){
       try{
         expiredIdentity=[]
@@ -165,11 +166,10 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
         const proof=emailConfigured?checkEmailCode(address,'register',text('email_code',6)):undefined
         check(!emailConfigured||proof,'Enter the six-digit registration code sent to your email.')
         const hash=await passwordHash(password())
-        const recovery=token()
         const owner=id()
         const slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,50)||'member'
         const session=transaction(()=>{
-          run('INSERT INTO users(id,email,password,recovery,created) VALUES(?,?,?,?,?)',owner,address,hash,digest(recovery),millis())
+          run('INSERT INTO users(id,email,password,created) VALUES(?,?,?,?)',owner,address,hash,millis())
           run('INSERT INTO profiles(id,slug,name) VALUES(?,?,?)',owner,slug+'-'+owner.slice(0,8),name)
           if(adminRegistration)check(redeemAdminInvite(owner,address,invitation),'The administrator invitation is no longer available.',403)
           if(proof){
@@ -180,7 +180,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
           audit(owner,'Registration',owner)
           return createSession(owner,device)
         })
-        return setSession(request,ok('Your account is ready.',adminRegistration?'/admin':'/workspace-profile',{recovery,...(adminRegistration?{adminClaimed:true}:{})}),session)
+        return setSession(request,ok('Your account is ready.',adminRegistration?'/admin':'/workspace-profile',adminRegistration?{adminClaimed:true}:undefined),session)
       }
       if(action==='login'){
         check(await matches(String(form.get('password')??'').slice(0,128),user?.password)&&user,'Email or password is incorrect.',401)
@@ -193,30 +193,23 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
         })
         return setSession(request,ok(upgraded?'Administrator access is ready.':'Signed in.',upgraded?'/admin':'/dashboard',upgraded?{adminClaimed:true}:undefined),session)
       }
-      const supplied=required('code',150)
-      const code=digest(supplied)
-      const emailProof=user&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified
+      check(emailSettings(),'Email password reset is temporarily unavailable.',503)
+      const supplied=text('email_code',16)||text('code',16)
+      const proof=user&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified
         ?checkEmailCode(address,'recover',supplied):undefined
-      if(!user || (!emailProof&&user.recovery!==code)){
+      if(!user||!proof){
         audit(user?.id??null,'Recovery rejected',user?.id??null)
-        throw new ActionError('The email or recovery code is invalid.',401)
+        throw new ActionError('Enter a valid six-digit code sent to your email.',401)
       }
       const hash=await passwordHash(password())
-      const replacement=token()
       transaction(()=>{
-        if(emailProof){
-          check(consumeEmailCode(address,'recover',emailProof),'This email code is no longer valid.',409)
-          run('UPDATE users SET password=?,recovery=? WHERE id=?',hash,digest(replacement),user.id)
-        }else{
-          check(run('UPDATE users SET password=?,recovery=? WHERE id=? AND recovery=?',hash,digest(replacement),user.id,code).changes,'This recovery code has already been used.',409)
-          run("DELETE FROM email_codes WHERE email=? AND purpose='recover'",address)
-        }
+        check(consumeEmailCode(address,'recover',proof),'This email code is no longer valid.',409)
+        run('UPDATE users SET password=?,recovery=NULL WHERE id=?',hash,user.id)
         run('DELETE FROM sessions WHERE user_id=?',user.id)
-        audit(user.id,'Recovery code redeemed',user.id)
-        if(emailSettings()&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
-          notify(user.id,'Your SkillBridge password was reset. Review your account security if you did not make this change.','/security',true)
+        audit(user.id,'Password reset by email',user.id)
+        notify(user.id,'Your SkillBridge password was reset. Review your account security if you did not make this change.','/security',true)
       })
-      return ok('Password reset. Save your new recovery code.','/login',{recovery:replacement})
+      return ok('Password reset. Sign in with your new password.','/login')
     }
 
     const user=person()
@@ -317,38 +310,20 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       })
       return setSession(request,ok('Account deleted.','/'),'',0)
     }
-    if(action==='initial-recovery'){
-      const recovery=token()
-      transaction(()=>{
-        check(run('UPDATE users SET recovery=? WHERE id=? AND recovery IS NULL',digest(recovery),user.id).changes,'A recovery code already exists.',409)
-        audit(user.id,'Initial recovery code generated',user.id)
-      })
-      return ok('Save your recovery code.','/workspace-profile',{recovery})
-    }
-    if(action==='password'||action==='rotate'){
+    if(action==='password'){
       check(limit('security:'+user.id,8,900000),'Too many security attempts.',429)
       const previous=requireRow(row('SELECT password FROM users WHERE id=?',user.id)).password
       check(await matches(required('current',128),previous),'The current password is incorrect.',401)
-      if(action==='password'){
-        const hash=await passwordHash(password())
-        transaction(()=>{
-          check(run('UPDATE users SET password=? WHERE id=? AND password=?',hash,user.id,previous).changes,'Your password changed. Try again.',409)
-          run('DELETE FROM sessions WHERE user_id=? AND token<>?',user.id,user.session)
-          audit(user.id,'Password changed',user.id)
-          run("DELETE FROM email_codes WHERE email=? AND purpose='recover'",user.email)
-          if(emailSettings()&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
-            notify(user.id,'Your SkillBridge password changed. Review your account security if you did not make this change.','/security',true)
-        })
-        return ok('Password updated and other sessions signed out.')
-      }
-      const recovery=token()
+      const hash=await passwordHash(password())
       transaction(()=>{
-        check(run('UPDATE users SET recovery=? WHERE id=? AND password=?',digest(recovery),user.id,previous).changes,'Your password changed. Try again.',409)
-        audit(user.id,'Recovery code replaced',user.id)
+        check(run('UPDATE users SET password=?,recovery=NULL WHERE id=? AND password=?',hash,user.id,previous).changes,'Your password changed. Try again.',409)
+        run('DELETE FROM sessions WHERE user_id=? AND token<>?',user.id,user.session)
+        audit(user.id,'Password changed',user.id)
+        run("DELETE FROM email_codes WHERE email=? AND purpose='recover'",user.email)
         if(emailSettings()&&row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified)
-          notify(user.id,'Your SkillBridge recovery code was replaced. Review your account security if you did not make this change.','/security',true)
+          notify(user.id,'Your SkillBridge password changed. Review your account security if you did not make this change.','/security',true)
       })
-      return ok('Save your new recovery code.',undefined,{recovery})
+      return ok('Password updated and other sessions signed out.')
     }
 
     if(action==='profile'){
@@ -428,50 +403,42 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
     }
     if(action==='start-assessment'){
       check(assignedTemplates(user.career_role).includes(target),'Update your target role to access a matching assessment.',403)
-      requireRow(row('SELECT id FROM templates WHERE id=?',target))
+      const template=requireRow(row('SELECT questions FROM templates WHERE id=?',target))
       const attempt=transaction(()=>{
         const existing=row("SELECT id FROM attempts WHERE owner=? AND template=? AND status='In progress' ORDER BY created DESC LIMIT 1",user.id,target)
         if(existing) return existing.id
         const key=id()
-        const variant=Number.parseInt(digest(user.id+key).slice(0,8),16)
-        const formSnapshot=JSON.stringify([interviewPrompt(target,variant)])
+        const formSnapshot=JSON.stringify(quizSnapshot(JSON.parse(template.questions) as Question[]))
         run('INSERT INTO attempts(id,owner,template,snapshot,created) VALUES(?,?,?,?,?)',key,user.id,target,formSnapshot,millis())
         return key
       })
       return ok('Assessment ready.','/assessment/'+attempt)
     }
-    if(action==='interview'){
-      const attempt=requireRow(row("SELECT * FROM attempts WHERE id=? AND owner=? AND template LIKE 'voice-%'",target,user.id))
-      check(attempt.status==='In progress','This interview is already complete.',409)
-      const transcript=JSON.parse(attempt.answers) as InterviewTurn[]
-      const turn=integer('turn',0,12)
-      check(turn===transcript.length,'This question was already answered. Reopen the interview to continue.',409)
-      const answer=required('answer',4000)
-      const questions=JSON.parse(attempt.snapshot) as InterviewPrompt[]
-      const current=questions.at(-1)!
-      if(/^(?:please )?(?:(?:can|could|would) you )?(?:repeat(?: (?:that|the question))?|say (?:that|it) again)(?: please)?[.!?]*$/i.test(answer)){
-        return ok('Repeating the question.',undefined,{interview:{prompt:current.prompt,turn,done:false}})
-      }
-      check(limit('voice:'+user.id,20,600000),'You’ve reached the interview limit. Try again in a few minutes.',429)
-      const criterion=interviewRubric(attempt.template)[current.criterion]
-      const judgment=await judgeAnswer(answer,criterion.evidence).catch(error=>{
-        console.error('Interview inference failed',error instanceof Error?error.message:'Unknown error')
-        return null
-      })
-      check(judgment,'The interviewer is temporarily unavailable. Your turn hasn’t been saved. Try again.',503)
-      const code=attempt.template==='voice-software'?text('code',12000):''
-      transcript.push({prompt:current.prompt,answer,judgment,skillCheck:criterion.question,...(code?{code}:{})})
-      const next=nextInterviewPrompt(attempt.template,current,judgment)
-      if(next)questions.push(next)
+    if(action==='submit-assessment'){
+      const attempt=requireRow(row(`SELECT a.*,t.skill,t.level FROM attempts a JOIN templates t ON t.id=a.template
+       WHERE a.id=? AND a.owner=? AND a.template LIKE 'quiz-%'`,target,user.id))
+      check(attempt.status==='In progress','This assessment is already graded.',409)
+      check(limit('quiz:'+user.id,15,600000),'Please wait before submitting again.',429)
+      const questions=JSON.parse(attempt.snapshot) as Question[]
+      const selections=questions.map((question,index)=>integer('q'+index,0,question.options!.length-1))
+      const feedback=questions.map((question,index)=>({
+        prompt:question.prompt,correct:question.answer===selections[index],
+        explanation:question.explanation,
+      }))
+      const quizScore=Math.round(100*feedback.filter(item=>item.correct).length/questions.length)
+      const technical=attempt.template==='quiz-software'
+      const code=technical?required('code',12000):''
+      const coding=technical?await gradeCode(code):null
+      const score=coding?(coding.passed===coding.total?quizScore:Math.min(quizScore,PASSING_SCORE-1)):quizScore
+      const activity=Object.fromEntries(['copy','paste','focus','screenshotKey'].map(event=>[
+       event,Math.max(0,Math.min(1000,Math.floor(Number(form.get('activity_'+event))||0))),
+      ]))
       transaction(()=>{
-        const result=run("UPDATE attempts SET answers=?,snapshot=?,status=?,finished=? WHERE id=? AND answers=? AND status='In progress'",
-          JSON.stringify(transcript),JSON.stringify(questions),next?'In progress':'Awaiting review',next?null:millis(),target,attempt.answers)
-        check(result.changes,'This question was already answered. Reopen the interview to continue.',409)
-        if(!next)notify(user.id,'Voice assessment submitted for human review.','/assessment/'+target)
+        check(run("UPDATE attempts SET answers=?,score=?,feedback=?,status='Complete',finished=? WHERE id=? AND status='In progress'",
+          JSON.stringify({selections,code,coding,activity}),score,JSON.stringify(feedback),millis(),target).changes,'This assessment is already graded.',409)
+        issue(attempt,user.name,score)
       })
-      return ok(next?'Answer saved.':'Interview complete.',undefined,{
-        interview:{prompt:next?.prompt||closingPrompt,turn:transcript.length,done:!next},
-      })
+      return ok(score>=PASSING_SCORE?'Passed. Applications are now unlocked.':'Your assessment was graded.','/assessment/'+target)
     }
     if(action==='appeal'){
       check(run("UPDATE attempts SET review=? WHERE id=? AND owner=? AND status='Complete' AND review IS NULL",required('detail'),target,user.id).changes,'Only completed assessments without an existing appeal can be appealed.')
@@ -564,6 +531,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       return ok('Project published.')
     }
     if(action==='proposal'){
+      check(hasPassedAssessment(user.id),'Pass an assessment before applying for a project.',403)
       const project=requireRow(row("SELECT * FROM projects WHERE id=? AND status='Open'",target))
       if(row('SELECT project FROM short_gigs WHERE project=?',target))check(identityStatus(project.owner).document,'The short gig is unavailable while the client’s identity is unverified.',403)
       check(project.owner!==user.id,'You cannot bid on your own project.')

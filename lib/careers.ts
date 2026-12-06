@@ -29,29 +29,6 @@ export function careerCases(){
   questions:[{prompt:career.scenario}],
  }))
 }
-const constraints=[
- 'You have two working days before a status meeting. Budget approval is unavailable this week.',
- 'You have one week and can ask one colleague to help. The team needs a written handover.',
- 'Several people affected work remotely. You can try a small pilot before changing the full process.',
- 'The manager wants a quick interim response and a long-term proposal. Time is limited.',
- 'Records are incomplete. Show how you would verify the most important information first.',
- 'Your proposed change must work for new joiners and people who use assistive technology.',
- 'You have two realistic options with different costs and timelines. Document your decision.',
- 'There are competing requests from two departments. Agree on a workable first step.',
-]
-const angles=[
- 'Outline your first three steps. Explain how you would measure whether the response helped.',
- 'Identify the main risk and the people affected. Explain how you would communicate your decision.',
- 'Compare two possible approaches. Justify your choice and describe a trigger to change direction.',
- 'Describe the evidence you would collect, your initial response, and the follow-up you would schedule.',
-]
-export function roleScenario(roleId:string,variant:number){
- const role=careers.find(item=>item.id===roleId)
- if(!role)return null
- const affected=5+Math.floor(variant/32)%46
- const hours=2+Math.floor(variant/1472)%15
- return {prompt:role.scenario+' '+constraints[variant%constraints.length]+' Your response affects '+affected+' people and you have '+hours+' staff-hours available. '+angles[Math.floor(variant/constraints.length)%angles.length]}
-}
 export function assignedTemplates(role:string){
- return careers.some(item=>item.id===role)?['voice-'+role]:[]
+ return careers.some(item=>item.id===role)?['quiz-'+role]:[]
 }

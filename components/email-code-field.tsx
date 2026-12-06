@@ -46,9 +46,9 @@ function RegistrationCode({verifying,invalid}:{verifying:boolean;invalid:boolean
  </label>
 }
 
-export function EmailCodeField({purpose,address,verifying=false,invalid=false}:{purpose:EmailPurpose;address?:string;verifying?:boolean;invalid?:boolean}){
+export function EmailCodeField({purpose,address,verifying=false,invalid=false,automatic=false}:{purpose:EmailPurpose;address?:string;verifying?:boolean;invalid?:boolean;automatic?:boolean}){
  const [busy,setBusy]=useState(false)
- const [cooldown,setCooldown]=useState(purpose==='register'?60:0)
+ const [cooldown,setCooldown]=useState(automatic?60:0)
  const [feedback,setFeedback]=useState<{error:boolean;text:string}>()
  useEffect(()=>{
   if(!cooldown)return
@@ -72,13 +72,13 @@ export function EmailCodeField({purpose,address,verifying=false,invalid=false}:{
  }
 
  return <div className="email-code-field">
-  {purpose==='register'&&<RegistrationCode verifying={verifying} invalid={invalid}/>}
-  {purpose==='verify'&&<label>Email verification code
+  {automatic&&<RegistrationCode verifying={verifying} invalid={invalid}/>}
+  {!automatic&&purpose==='verify'&&<label>Email verification code
    <input name="email_code" type="text" inputMode="numeric" autoComplete="one-time-code"
     pattern="[0-9]{6}" maxLength={6} placeholder="Six-digit code" required/>
   </label>}
   <button type="button" className="btn outline" onClick={send} disabled={busy||verifying||cooldown>0}>
-   {busy?'Sending…':cooldown?('Resend in '+cooldown+'s'):purpose==='recover'?'Email me a recovery code':purpose==='register'?'Resend code':'Send email code'}
+   {busy?'Sending…':cooldown?('Resend in '+cooldown+'s'):automatic?'Resend code':'Send email code'}
   </button>
   {feedback&&<p className={'notice '+(feedback.error?'error':'success')} role={feedback.error?'alert':'status'}>{feedback.text}</p>}
  </div>

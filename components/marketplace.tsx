@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { ArrowRight, BriefcaseBusiness, FolderKanban, MessageSquare, Search } from 'lucide-react'
 import { RefreshOnFocus,ActionForm } from './forms'
 import { Area, Card, date, Empty, Field, money, Select, Title } from './ui'
-import { currency,param,type Query } from './opportunities'
+import { hasPassedAssessment } from '@/lib/assessment'
+import { ApplicationRequirement,currency,param,type Query } from './opportunities'
 import { serverTime, row, rows,type RecordRow } from '@/lib/db'
 
 export function Marketplace({user,query}:{user?:RecordRow;query:Query}){
@@ -16,7 +17,7 @@ export function Marketplace({user,query}:{user?:RecordRow;query:Query}){
   const portfolio=user?rows('SELECT id,title FROM portfolio WHERE owner=?',user.id):[]
   const proposal=user?row('SELECT id,status FROM proposals WHERE project=? AND owner=?',project.id,user.id):undefined
   return <><Title eyebrow="FREELANCE PROJECT" title={project.title} description={project.category} action={<Link className="btn outline" href="/marketplace">Back to marketplace</Link>}/><Card icon={FolderKanban}><div className="tags"><span>{project.status}</span><span>{project.skills}</span></div><p>{project.detail}</p>{gig&&identityStatus(project.owner).document&&<span className="status">ID-verified client · {money(gig.hourly_rate,project.currency)}/hr · {gig.hours} hr</span>}<p>{money(project.budget,project.currency)} budget · Deadline {project.deadline}</p>
-  {proposal?<Link href="/contracts" className="btn outline">View your proposal · {proposal.status}</Link>:user?.id===project.owner?<Link className="btn outline" href="/contracts">Review proposals</Link>:project.status==='Open'&&Date.parse(project.deadline+'T23:59:59+01:00')>serverTime()?(user?<ActionForm action="proposal" id={project.id} button="Send proposal"><Area label="Proposal" name="detail" required/><Field label={'Proposed fee ('+project.currency+')'} name="rate" type="number" min={1} required/><Select label="Portfolio project" name="portfolio" options={[['','No attachment'],...portfolio.map(item=>[item.id,item.title] as [string,string])]}/></ActionForm>:<Link href="/login" className="btn primary">Sign in to submit a proposal</Link>):null}</Card></>
+  {proposal?<Link href="/contracts" className="btn outline">View your proposal · {proposal.status}</Link>:user?.id===project.owner?<Link className="btn outline" href="/contracts">Review proposals</Link>:project.status==='Open'&&Date.parse(project.deadline+'T23:59:59+01:00')>serverTime()?(user?hasPassedAssessment(user.id)?<ActionForm action="proposal" id={project.id} button="Send proposal"><Area label="Proposal" name="detail" required/><Field label={'Proposed fee ('+project.currency+')'} name="rate" type="number" min={1} required/><Select label="Portfolio project" name="portfolio" options={[['','No attachment'],...portfolio.map(item=>[item.id,item.title] as [string,string])]}/></ActionForm>:<ApplicationRequirement/>:<Link href="/login" className="btn primary">Sign in to submit a proposal</Link>):null}</Card></>
  }
  const q=param(query,'q')
  const category=param(query,'category')

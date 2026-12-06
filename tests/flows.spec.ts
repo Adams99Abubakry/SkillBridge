@@ -15,13 +15,13 @@ async function post(request:APIRequestContext,action:string,form:Record<string,s
 async function account(browser:Browser,name:string){
  const context=await browser.newContext({baseURL:origin})
  const email=name.toLowerCase().replaceAll(' ','-')+'@skillbridge.test'
- const result=await post(context.request,'register',{email,name,password})
+ await post(context.request,'register',{email,name,password})
  const connection=db()
  const record=connection.prepare('SELECT id FROM users WHERE email=?').get(email) as {id:string}
  connection.close()
- return {context,request:context.request,id:record.id,recovery:result.recovery as string,email}
+ return {context,request:context.request,id:record.id,email}
 }
-test('Responsive landing page and account recovery',async({page,browser})=>{
+test('Responsive landing, password visibility and account security',async({page,browser})=>{
  await page.setViewportSize({width:390,height:844})
  await page.goto('/')
  await expect(page.getByRole('heading',{level:1})).toContainText('Show the work.')
@@ -38,26 +38,25 @@ test('Responsive landing page and account recovery',async({page,browser})=>{
  await page.getByLabel('Full name').fill('Recovery Test')
  await page.getByLabel('Email address').fill('recovery-test@skillbridge.test')
  await page.getByLabel('Password',{exact:true}).fill(password)
+ await page.getByRole('button',{name:'Show password'}).click()
+ await expect(page.getByLabel('Password',{exact:true})).toHaveAttribute('type','text')
+ await page.getByRole('button',{name:'Hide password'}).click()
+ await expect(page.getByLabel('Password',{exact:true})).toHaveAttribute('type','password')
  await page.getByRole('button',{name:'Create account'}).click()
- await expect(page.getByRole('heading',{name:'Save your recovery code'})).toBeVisible()
- const code=await page.locator('code').innerText()
- await page.getByRole('button',{name:'I’ve saved it'}).click()
  await expect(page.getByRole('heading',{name:'My profile'})).toBeVisible()
  await page.locator('summary[aria-label="Workspace menu"]').click()
  await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('link',{name:'Overview'}).click()
  await expect(page).toHaveURL(/\/dashboard$/)
  await expect(page.getByRole('navigation',{name:'Workspace navigation'})).toHaveCount(0)
  const guest=await browser.newContext({baseURL:origin})
- await post(guest.request,'recover',{email:'recovery-test@skillbridge.test',code,password:password+'1'})
- await post(guest.request,'recover',{email:'recovery-test@skillbridge.test',code,password:password+'2'},401)
- await post(guest.request,'login',{email:'recovery-test@skillbridge.test',password:password+'1'})
- await post(guest.request,'password',{current:password+'1',password:password+'3'})
- await post(guest.request,'rotate',{current:password+'3'})
+ await post(guest.request,'recover',{email:'recovery-test@skillbridge.test',code:'legacy-secret',password:password+'1'},503)
+ await post(guest.request,'login',{email:'recovery-test@skillbridge.test',password})
+ await post(guest.request,'password',{current:password,password:password+'3'})
  await page.goto('/dashboard')
  await expect(page).toHaveURL(/\/login/)
  await guest.close()
 })
-test('Private profiles, resume protection, score, credential verification and interview',async({browser})=>{
+test('Private profiles, resume protection, score, credential verification and instant coding assessment',async({browser})=>{
  const member=await account(browser,'Assessment Candidate')
  const guest=await browser.newContext({baseURL:origin})
  const page=await member.context.newPage()
@@ -75,68 +74,25 @@ test('Private profiles, resume protection, score, credential verification and in
  const resume=connection.prepare('SELECT id FROM resumes WHERE owner=?').get(member.id) as {id:string}
  expect((await guest.request.get('/api/resume/'+resume.id)).status()).toBe(401)
  expect((await member.request.get('/api/resume/'+resume.id)).status()).toBe(200)
- const interview=await post(member.request,'start-assessment',{id:'voice-software'})
- const interviewId=interview.href.split('/').at(-1)
- await page.addInitScript(()=>{
-  const replies=['I would review logs, error reports and metrics to reproduce the error and identify affected requests.']
-  class SimulatedRecognition {
-   onresult?: (data:{results:Array<{isFinal:boolean;0:{transcript:string}}>})=>void
-   onend?:()=>void
-   start(){setTimeout(()=>{
-    const transcript=replies.shift()
-    if(transcript)this.onresult?.({results:[{isFinal:true,0:{transcript}}]})
-   },30)}
-   stop(){this.onend?.()}
-   abort(){}
-  }
-  Object.defineProperty(window,'SpeechRecognition',{value:SimulatedRecognition})
-  Object.defineProperty(window,'speechSynthesis',{value:{
-   cancel(){},
-   speak(utterance:SpeechSynthesisUtterance){setTimeout(()=>utterance.onend?.(new SpeechSynthesisEvent('end',{utterance})),10)},
-  }})
- })
- await page.goto(interview.href)
- await expect(page.locator('textarea')).toHaveCount(1)
- const code=page.getByLabel('Code',{exact:true})
- await code.fill('function summarizeResults(results) { const passed = results.filter(Boolean).length; return {passed, failed: results.length - passed}; }')
- await page.getByRole('button',{name:'Run JavaScript'}).click()
- await expect(page.getByText('All passed · Passed')).toBeVisible({timeout:15000})
- await code.fill('while (true) {}')
- await page.getByRole('button',{name:'Run JavaScript'}).click()
- await expect(page.getByText(/interrupted|timed out/i)).toBeVisible({timeout:15000})
- await code.fill('function summarizeResults(results) { if (typeof fetch !== "undefined") throw new Error("Unexpected network API"); const passed = results.filter(Boolean).length; return {passed, failed: results.length - passed}; }')
- await page.getByRole('button',{name:'Run JavaScript'}).click()
- await expect(page.getByText('Mixed results · Passed')).toBeVisible({timeout:15000})
- await page.getByLabel('Include this code with my next spoken answer').check()
- await page.getByLabel(/Allow microphone transcription/).check()
- await page.getByRole('button',{name:'Start voice assessment'}).click()
- await expect(page.getByText('Listening to your answer')).toBeVisible()
- await expect(page.getByText('1 answer saved')).toBeVisible({timeout:35000})
- const saved=connection.prepare('SELECT answers FROM attempts WHERE id=?').get(interviewId) as {answers:string}
- const firstTurn=JSON.parse(saved.answers)[0]
- expect(firstTurn.judgment).toBe('supported')
- expect(firstTurn.code).toContain('summarizeResults')
- await post(member.request,'interview',{id:interviewId,turn:'0',answer:'Duplicate request'},409)
- await page.close()
- let done=false
- let turn=1
- while(!done&&turn<6){
-  const result=await post(member.request,'interview',{id:interviewId,turn:String(turn),answer:'I would roll back or use a feature flag to reduce impact, then add a regression test and confirm the fix in staging.'})
-  done=result.interview.done
-  turn++
- }
- expect(done).toBe(true)
- const reviewer=await account(browser,'Assessment Reviewer')
- connection.prepare("UPDATE users SET role='admin' WHERE id=?").run(reviewer.id)
- await post(reviewer.request,'admin-review',{id:interviewId,score:'90',detail:'Verified the technical reasoning and code evidence.'})
- const resultPage=await member.context.newPage()
- await resultPage.goto(interview.href)
- await expect(resultPage.getByRole('heading',{name:'Score · 90%'})).toBeVisible()
- await resultPage.getByRole('link',{name:'View your credential'}).click()
- await expect(resultPage.getByText('Valid credential')).toBeVisible()
- await guestPage.goto(resultPage.url())
+ const attempt=await post(member.request,'start-assessment',{id:'quiz-software'})
+ const attemptId=attempt.href.split('/').at(-1)
+ await page.goto(attempt.href)
+ const saved=connection.prepare('SELECT snapshot FROM attempts WHERE id=?').get(attemptId) as {snapshot:string}
+ const questions=JSON.parse(saved.snapshot) as {answer:number}[]
+ for(const [index,question] of questions.entries())
+  await page.locator('input[name=q'+index+'][value="'+question.answer+'"]').check()
+ await page.locator('textarea').dispatchEvent('paste')
+ await page.getByLabel('JavaScript code').fill('function sumPositive(values){ return values.reduce((sum,n)=>sum+(n>0?n:0),0) }')
+ await page.getByRole('button',{name:'Submit for instant grade'}).click()
+ await expect(page.getByRole('heading',{name:'Score · 100%'})).toBeVisible()
+ await expect(page.getByText('Code tests passed · 6 of 6')).toBeVisible()
+ const answers=connection.prepare('SELECT answers FROM attempts WHERE id=?').get(attemptId) as {answers:string}
+ expect(JSON.parse(answers.answers).activity.paste).toBe(1)
+ await post(member.request,'submit-assessment',{id:attemptId},409)
+ await page.getByRole('link',{name:'View your credential'}).click()
+ await expect(page.getByText('Valid credential')).toBeVisible()
+ await guestPage.goto(page.url())
  await expect(guestPage.getByAltText('QR code for this credential verification page')).toBeVisible()
- await reviewer.context.close()
  expect((await guest.request.post('/api/paystack/webhook',{data:{event:'charge.success'}})).status()).toBe(401)
  expect((await member.request.post('/api/action',{headers:{origin:'https://another-origin.test'},form:{_action:'logout'}})).status()).toBe(403)
  connection.close()
@@ -167,15 +123,16 @@ test('Verified hiring, proposals, milestones, messaging and administration',asyn
  const externalGate=()=>candidate.request.get('/jobs/apply/external-check',{maxRedirects:0})
  expect((await externalGate()).headers().location).toContain('/jobs?id=external-check')
  await post(candidate.request,'apply',{id:job.id},403)
- const attempt=await post(candidate.request,'start-assessment',{id:'voice-software'})
- const attemptId=attempt.href.split('/').at(-1)
- connection.prepare("UPDATE attempts SET status='Awaiting review' WHERE id=?").run(attemptId)
- await post(operator.request,'admin-review',{id:attemptId,score:'79',detail:'Developing evidence'})
+ const submit=async(code:string)=>{
+  const attempt=await post(candidate.request,'start-assessment',{id:'quiz-software'})
+  const id=attempt.href.split('/').at(-1)
+  const saved=connection.prepare('SELECT snapshot FROM attempts WHERE id=?').get(id) as {snapshot:string}
+  const questions=JSON.parse(saved.snapshot) as {answer:number}[]
+  await post(candidate.request,'submit-assessment',{id,code,...Object.fromEntries(questions.map(({answer},index)=>['q'+index,String(answer)]))})
+ }
+ await submit('while(true) {}')
  await post(candidate.request,'apply',{id:job.id},403)
- const second=await post(candidate.request,'start-assessment',{id:'voice-software'})
- const secondId=second.href.split('/').at(-1)
- connection.prepare("UPDATE attempts SET status='Awaiting review' WHERE id=?").run(secondId)
- await post(operator.request,'admin-review',{id:secondId,score:'80',detail:'Passing evidence'})
+ await submit('function sumPositive(values){ return values.filter(n=>n>0).reduce((a,b)=>a+b,0) }')
  expect((await externalGate()).headers().location).toBe(external)
  await post(candidate.request,'apply',{id:job.id,cover:'Application for testing'})
  const application=connection.prepare('SELECT id FROM applications WHERE owner=?').get(candidate.id) as {id:string}
@@ -213,17 +170,15 @@ test('Role-specific assessments require sign-in and match the member profile',as
   await post(member.request,'profile',{name,slug:role+'-role',country:'Nigeria',career_role:role,years:'2'})
  }
  await post(professional.request,'start-assessment',{id:'javascript'},403)
- await post(professional.request,'start-assessment',{id:'voice-sales'},403)
- const first=await post(professional.request,'start-assessment',{id:'voice-finance'})
- const second=await post(another.request,'start-assessment',{id:'voice-sales'})
+ await post(professional.request,'start-assessment',{id:'quiz-sales'},403)
+ const first=await post(professional.request,'start-assessment',{id:'quiz-finance'})
+ const second=await post(another.request,'start-assessment',{id:'quiz-sales'})
  const financePage=await professional.context.newPage()
  const servicePage=await another.context.newPage()
  await financePage.goto(first.href)
  await servicePage.goto(second.href)
- await financePage.getByRole('button',{name:'Show captions'}).click()
- await expect(financePage.getByText(/monthly reconciliation/)).toBeVisible()
+ await expect(financePage.getByText(/bank reconciliation/)).toBeVisible()
  await expect(financePage.locator('textarea')).toHaveCount(0)
- await servicePage.getByRole('button',{name:'Show captions'}).click()
  await expect(servicePage.getByText(/unexpected charge/)).toBeVisible()
  await Promise.all([professional.context.close(),another.context.close()])
 })
@@ -296,12 +251,12 @@ test('Identity badge follows private ID and face review',async({browser,page})=>
  await post(other.request,'admin-identity',{id:selected.id,decision:'verified',photo_id:'yes'})
  await view()
  await expect(page.getByText('Verified User',{exact:true})).toBeVisible()
- await expect(page.getByText('Face Verified',{exact:true})).toHaveCount(0)
+ await expect(page.getByTitle('Photo ID and face verified')).toHaveCount(0)
  await post(other.request,'admin-identity',{id:selected.id,decision:'verified',face_match:'yes'})
  expect((await other.request.get(image)).status()).toBe(404)
  expect(conn.prepare('SELECT 1 FROM identity_evidence WHERE check_id=?').get(selected.id)).toBeUndefined()
  await view()
- await expect(page.getByText('Face Verified',{exact:true})).toBeVisible()
+ await expect(page.getByTitle('Photo ID and face verified')).toBeVisible()
  await post(candidate.request,'project',{title:'One-time spreadsheet cleanup',detail:'Isolated test brief',skills:'Data analysis',category:'Finance',currency:'USD',deadline:new Date(Date.now()+86400000*10).toISOString().slice(0,10),short_gig:'yes',gig_hours:'2',gig_rate:'5'},400)
  conn.prepare(`INSERT INTO jobs(id,organization,title,detail,location,work,kind,level,skills,industry,min,max,currency,source,url,checked,expires,created)
   VALUES('external-gig-fixture','Freelancer.com','External spreadsheet cleanup','Isolated test brief','See source','See source','Fixed-price gig','See source','Data analysis','Finance',10,30,'USD',?,'https://www.freelancer.com/projects/data-entry/fixture',?,?,?)`)
@@ -349,7 +304,6 @@ test('The reserved admin email requires a one-time invitation',async({page})=>{
  await page.getByLabel('Email address').fill(email)
  await page.getByLabel('Password',{exact:true}).fill(password)
  await page.getByRole('button',{name:'Create account'}).click()
- await page.getByRole('button',{name:'I’ve saved it'}).click()
  await expect(page.getByRole('heading',{name:'Administration'})).toBeVisible()
  expect(new URL(page.url()).hash).toBe('')
 })

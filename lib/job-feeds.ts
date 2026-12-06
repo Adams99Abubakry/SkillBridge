@@ -81,14 +81,18 @@ type GigPosting={
 
 async function collectGigs(){
  try{
-  const response=await fetch(gigSource+'?limit=100&job_details=true&full_description=true',{
-   cache:'no-store',signal:AbortSignal.timeout(12000),
-  })
-  if(!response.ok)throw new Error('HTTP '+response.status)
-  const payload=await response.json()
-  const projects=payload.result?.projects
-  if(payload.status!=='success'||!Array.isArray(projects)||projects.length>100)throw new Error('Unexpected gig response')
-  return (projects as GigPosting[]).flatMap(project=>{
+  const batches=await Promise.all([0,100,200].map(async offset=>{
+   const response=await fetch(gigSource+'?limit=100&offset='+offset+'&job_details=true&full_description=true',{
+    cache:'no-store',signal:AbortSignal.timeout(12000),
+   })
+   if(!response.ok)throw new Error('HTTP '+response.status)
+   const payload=await response.json()
+   const projects=payload.result?.projects
+   if(payload.status!=='success'||!Array.isArray(projects)||projects.length>100)throw new Error('Unexpected gig response')
+   return projects as GigPosting[]
+  }))
+  const projects=[...new Map(batches.flat().filter(Boolean).map(project=>[project.id,project])).values()]
+  return projects.flatMap(project=>{
    if(!project||project.status!=='active'||!Number.isSafeInteger(project.id)||project.id<1||
     typeof project.title!=='string'||!project.title.trim()||!Number.isSafeInteger(project.time_submitted)||
     typeof project.seo_url!=='string'||!/^[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(project.seo_url))return []
@@ -100,7 +104,7 @@ async function collectGigs(){
     typeof min!=='number'||typeof max!=='number'||!Number.isFinite(min)||!Number.isFinite(max)||min<=0||max<min)return []
    const hourly=project.type==='hourly'
    const hours=project.hourly_project_info?.commitment?.hours
-   if(hourly?(max*exchange>30||!hours||hours>12):(project.type!=='fixed'||max*exchange>100))return []
+   if(hourly?(max*exchange>45||!hours||hours>20):(project.type!=='fixed'||max*exchange>250))return []
    const skills=Array.isArray(project.jobs)?project.jobs.flatMap(job=>typeof job?.name==='string'?[job.name]:[]):[]
    return [{
     key:'freelancer-'+project.id,title:project.title.trim().slice(0,250),

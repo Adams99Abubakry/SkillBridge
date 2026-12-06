@@ -1,6 +1,8 @@
 import Link from 'next/link'
-import { ArrowRight, AudioLines, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
+import { ArrowRight, ClipboardList, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 import { AdminInvitation } from './admin-invitation'
+import { PasswordField } from './password-field'
+import { Logo } from './ui'
 import { EmailCodeField } from './email-code-field'
 import { emailSettings } from '@/lib/brevo'
 import { ActionForm } from './forms'
@@ -17,21 +19,38 @@ export function AuthPage({mode,oauthFailed=false}:{mode:string;oauthFailed?:bool
  const providers=process.env.PUBLIC_APP_URL?oauthProviders():[]
  const emailEnabled=Boolean(emailSettings())
  if(catalogOnly)return <section className="wrap public-content"><Title title="Explore the SkillBridge preview" description="Account registration and sign-in are unavailable in this catalog preview."/><div className="button-row"><Link className="btn primary" href="/assessments">Browse assessments <ArrowRight size={16}/></Link><Link className="btn outline" href="/jobs">Browse official jobs</Link></div></section>
- return <div className="auth-layout wrap"><section className="auth-story"><span className="eyebrow"><ShieldCheck size={18}/> YOUR NEXT OPPORTUNITY</span><h2>Show what<br/> you can do.</h2><p>Put your skills, work and verified achievements in one place.</p></section><section className="auth-panel"><Title title={signup?'Create your account':recover?'Recover your account':'Welcome back'} description={signup?'Build your professional identity on SkillBridge.':recover?(emailEnabled?'Use your saved recovery code or request a code by email.':'Use your saved recovery code to set a new password.'):'Sign in to your SkillBridge workspace.'}/>{oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Use your original sign-in method or try again.</p>}{!recover&&providers.length>0&&<div className="button-row">{providers.map(provider=><a key={provider.key} className="btn outline" href={'/api/oauth/'+provider.key}>Continue with {provider.name}</a>)}</div>}<ActionForm action={mode} button={signup?'Create account':recover?'Reset password':'Log in'} verifyRegistrationEmail={emailEnabled&&signup} arrow>
- {!recover&&<AdminInvitation/>}
- {signup&&<Field label="Full name" name="name" required/>}<Field label="Email address" name="email" type="email" required/>{recover&&<label>{emailEnabled?'Recovery or email code':'Recovery code'}<input name="code" autoComplete={emailEnabled?'one-time-code':'off'} maxLength={150} required/></label>}
- {emailEnabled&&recover&&<EmailCodeField purpose="recover"/>}
- <label>{recover?'New password':'Password'}<input name="password" type="password" minLength={signup||recover?12:undefined} maxLength={128} required autoComplete={signup||recover?'new-password':'current-password'}/></label>
- {(signup||recover)&&<small className="muted">Use 12 characters or more.</small>}
- {emailEnabled&&signup&&<EmailPreferencesFields/>}
- </ActionForm><div className="auth-links">{mode!=='login'&&<Link href="/login">Log in</Link>}{!signup&&<Link href="/register">Create an account</Link>}{mode==='login'&&<Link href="/recover">Forgot password?</Link>}</div></section></div>
+ return <div className="auth-layout wrap">
+  <aside className="auth-story">
+   <Logo/>
+   <div className="auth-story-copy"><h2>{signup?'Your skills deserve to be seen.':'Pick up where you left off.'}</h2>
+   <p>{signup?'Show what you can do, build a verified profile, and find work that fits.':'Your profile, skills assessments, and applications are all in your workspace.'}</p></div>
+   <div className="auth-trust"><ShieldCheck size={18}/> Skill credentials and identity verification</div>
+  </aside>
+  <section className="auth-panel">
+   <Title title={signup?'Create your account':recover?'Reset your password':'Welcome back'}
+    description={signup?'Start with your name and email.':recover?'Enter your verified email address and choose a new password. We’ll email you a one-time code.':'Sign in to your SkillBridge workspace.'}/>
+   {oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Try again or sign in with your password.</p>}
+   {recover&&!emailEnabled?<p className="notice">Email password reset is temporarily unavailable.</p>:<ActionForm action={mode}
+    button={signup?'Create account':recover?'Send reset code':'Log in'} emailVerification={emailEnabled&&(signup||recover)?signup?'register':'recover':undefined} arrow>
+    {!recover&&<AdminInvitation/>}
+    {signup&&<label>Full name<input name="name" autoComplete="name" maxLength={80} required/></label>}
+    <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
+    <PasswordField label={recover?'New password':'Password'} fresh={signup||recover}/>
+    {(signup||recover)&&<small className="muted">Use 12 characters or more.</small>}
+    {emailEnabled&&signup&&<EmailPreferencesFields/>}
+   </ActionForm>}
+   {!recover&&providers.length>0&&<div className="auth-providers button-row">{providers.map(provider=>
+    <a key={provider.key} className="btn outline" href={'/api/oauth/'+provider.key}>Continue with {provider.name}</a>)}</div>}
+   <div className="auth-links">{mode!=='login'&&<Link href="/login">Log in</Link>}{!signup&&<Link href="/register">Create an account</Link>}{mode==='login'&&<Link href="/recover">Forgot password?</Link>}</div>
+  </section>
+ </div>
 }
 
 export function Dashboard({user}:{user:RecordRow}){
  const count=(query:string)=>Number(row(query,user.id)?.n||0)
  const completion=Math.round(100*[user.name,user.headline,user.bio,user.location,user.skills,count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')].filter(Boolean).length/6)
  const credentialCount=count('SELECT COUNT(*) n FROM credentials WHERE owner=? AND revoked IS NULL')
- const active=count("SELECT COUNT(*) n FROM attempts WHERE owner=? AND (status='Awaiting review' OR (status='In progress' AND template LIKE 'voice-%'))")
+ const active=count("SELECT COUNT(*) n FROM attempts WHERE owner=? AND (status='Awaiting review' OR (status='In progress' AND template LIKE 'quiz-%'))")
  const applications=count('SELECT COUNT(*) n FROM applications WHERE owner=?')
  const result=score(user.id)
  const latest=rows('SELECT a.id,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? ORDER BY a.created DESC LIMIT 5',user.id)
@@ -71,12 +90,12 @@ export function Assessments({user}:{user?:RecordRow}){
  const match=careers.find(career=>career.id===user?.career_role)
  const assigned=assignedTemplates(user?.career_role||'')
  const template=assigned[0]?row('SELECT id,skill,level,title,detail FROM templates WHERE id=?',assigned[0]):undefined
- const history=user?rows("SELECT a.id,a.template,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? AND (a.status<>'In progress' OR a.template LIKE 'voice-%') ORDER BY a.created DESC LIMIT 30",user.id):[]
+ const history=user?rows("SELECT a.id,a.template,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? AND (a.status<>'In progress' OR a.template LIKE 'quiz-%') ORDER BY a.created DESC LIMIT 30",user.id):[]
  const ongoing=history.find(item=>item.template===template?.id&&item.status==='In progress')
- return <><Title eyebrow="DEMONSTRATE YOUR SKILLS" title="Voice assessments" description={match?'Your interview track for '+match.label+'.':'Choose a target role to get a voice assessment tailored to your work.'} action={<Link href="/workspace-profile" className="btn outline">{match?'Change target role':'Set target role'}</Link>}/>
- {template?<Card icon={AudioLines} title={template.title} description={template.detail}>
-  <div className="tags"><span>Voice interview</span>{template.id==='voice-software'&&<span>JavaScript exercise</span>}</div>
-  {ongoing?<Link className="btn primary" href={'/assessment/'+ongoing.id}>Resume interview <ArrowRight size={16}/></Link>:<ActionForm action="start-assessment" id={template.id} button="Open voice assessment" arrow/>}
+ return <><Title eyebrow="DEMONSTRATE YOUR SKILLS" title="Skills assessments" description={match?'Your assessment for '+match.label+'.':'Choose a target role to get an assessment tailored to your work.'} action={<Link href="/workspace-profile" className="btn outline">{match?'Change target role':'Set target role'}</Link>}/>
+ {template?<Card icon={ClipboardList} title={template.title} description={template.detail}>
+  <div className="tags"><span>Multiple choice</span><span>Instant grade</span>{template.id==='quiz-software'&&<span>JavaScript exercise</span>}</div>
+  {ongoing?<Link className="btn primary" href={'/assessment/'+ongoing.id}>Resume assessment <ArrowRight size={16}/></Link>:<ActionForm action="start-assessment" id={template.id} button="Start assessment" arrow/>}
  </Card>:<Card><Empty title="Tell us what you want to do"><Link className="text-link" href="/workspace-profile">Update your profile <ArrowRight size={16}/></Link></Empty></Card>}
  <Card title="Assessment history">{history.length?history.map(item=><Link className="list-row" key={item.id} href={'/assessment/'+item.id}><strong>{item.title}</strong><span>{item.status}{item.score!==null?' · '+item.score+'%':''}</span></Link>):<Empty title="No attempts yet"/>}</Card></>
 }
@@ -88,9 +107,10 @@ export function Credentials({user}:{user:RecordRow}){
 }
 export function Security({user}:{user:RecordRow}){
  const sessions=rows('SELECT token,created,device FROM sessions WHERE user_id=? AND expiry>? ORDER BY created DESC',user.id,serverTime())
- const events=rows('SELECT action,created FROM audit WHERE actor=? AND action IN (?,?,?,?,?,?) ORDER BY created DESC LIMIT 15',user.id,'Successful sign-in','Registration','Recovery code redeemed','Password changed','Recovery code replaced','Session revoked')
- const initial=row('SELECT recovery FROM users WHERE id=?',user.id)?.recovery===null
- return <><Title title="Account security" description="Manage your password, recovery code and active sessions."/>{initial&&<Card title="Save your first recovery code" description="Use this code to recover your account and set a password if you lose access to your sign-in provider."><ActionForm action="initial-recovery" button="Generate recovery code"/></Card>}<div className="columns"><Card title="Change password"><ActionForm action="password" button="Update password" reset><Field label="Current password" name="current" type="password" required/><Field label="New password" name="password" type="password" required/></ActionForm></Card><Card title="Replace recovery code" description="Generating a new code immediately invalidates your old one."><ActionForm action="rotate" button="Generate recovery code"><Field label="Current password" name="current" type="password" required/></ActionForm></Card></div>
+ const events=rows('SELECT action,created FROM audit WHERE actor=? AND action IN (?,?,?,?,?,?) ORDER BY created DESC LIMIT 15',user.id,'Successful sign-in','Registration','Password reset by email','Password changed','Email confirmed','Session revoked')
+ return <><Title title="Account security" description="Manage your password and active sessions."/>
+ <Card title="Change password"><ActionForm action="password" button="Update password" reset><PasswordField name="current" label="Current password"/><PasswordField label="New password" fresh/></ActionForm>
+ <Link className="text-link" href="/notifications">Verify your email for password reset</Link></Card>
  <Card title="Active sessions">{sessions.map(item=><div className="list-row" key={item.token}><div><strong>{item.token===user.session?'This device':item.device}</strong><p className="muted">{date(item.created)}</p></div>{item.token!==user.session&&<ActionForm action="revoke-session" inline id={item.token} button="Sign out" kind="outline small"/>}</div>)}<ActionForm action="logout-all" button="Sign out of all devices" kind="outline"/></Card>
  <Card title="Close your account"><details><summary>Delete my account</summary><p>This permanently removes your profile, authentication data and assessment history. Company, contract or payment records may require a support review.</p><ActionForm action="close-account" button="Permanently delete account" kind="danger"><Field name="current" label="Current password" type="password" required/><Field name="confirmation" label="Type DELETE to confirm" required/></ActionForm></details></Card>
  <Card title="Recent security events">{events.map((event,index)=><div className="list-row" key={index}><span>{event.action}</span><span>{date(event.created)}</span></div>)}</Card></>

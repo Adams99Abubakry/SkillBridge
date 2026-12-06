@@ -63,7 +63,7 @@ export function Jobs({user,query}:{user?:RecordRow;query:Query}){
 }
 function JobMeta({job}:{job:RecordRow}){return <div className="job-meta"><p><MapPin size={15}/> {job.location}</p><div className="tags"><span>{job.work}</span><span>{job.source===gigSource?'Active on Freelancer.com':job.url?'Official source':'Verified employer'}</span>{job.kind!=='See source'&&<span>{job.kind}</span>}</div></div>}
 function SaveJob({job,user}:{job:string;user:string}){const saved=row('SELECT 1 ok FROM saved_jobs WHERE owner=? AND job=?',user,job);return <ActionForm action="save-job" id={job} inline kind="outline small" button={saved?'Remove saved job':'Save'}/>}
-function ApplicationRequirement(){
+export function ApplicationRequirement(){
  return <div className="notice"><p>Pass at least one assessment with a score of {PASSING_SCORE}% or higher to unlock applications.</p><Link className="text-link" href="/assessments">Go to assessments <ArrowRight size={16}/></Link></div>
 }
 function ApplicationForm({job,user}:{job:RecordRow;user:RecordRow}){
