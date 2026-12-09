@@ -8,9 +8,11 @@ export function MobileMenu({label,children}:{label:string;children:ReactNode}){
  const menu=useRef<HTMLDetailsElement>(null)
  const trigger=useRef<HTMLElement>(null)
  const pathname=usePathname()
+ const previousPathname=useRef(pathname)
 
  useEffect(()=>{
-  if(menu.current)menu.current.open=false
+  if(previousPathname.current!==pathname&&menu.current)menu.current.open=false
+  previousPathname.current=pathname
  },[pathname])
 
  return <details ref={menu} className="mobile-menu" onKeyDown={event=>{
