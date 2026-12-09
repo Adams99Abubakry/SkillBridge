@@ -645,6 +645,11 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       run('UPDATE messages SET read=1 WHERE sender=? AND recipient=?',target,user.id)
       return ok('Messages marked as read.')
     }
+    if(action==='weekly-email'){
+      if(form.has('weekly'))run('DELETE FROM weekly_email_opt_out WHERE owner=?',user.id)
+      else run('INSERT OR IGNORE INTO weekly_email_opt_out(owner) VALUES(?)',user.id)
+      return ok('Friday reminder preference saved.')
+    }
     if(action==='email-preferences'){
       check(emailSettings(),'Email notifications are not connected yet.',503)
       const verified=row('SELECT verified FROM email_preferences WHERE owner=?',user.id)?.verified

@@ -133,6 +133,11 @@ export function Notifications({user}:{user:RecordRow}){
     <EmailPreferencesFields preferences={preferences}/>
    </ActionForm>
   </Card>}
+  {emailSettings()&&<Card title="Friday reminder" description="A weekly email to check jobs, gigs, and assessments.">
+   <ActionForm action="weekly-email" button="Save Friday reminder preference">
+    <label className="checkbox"><input name="weekly" type="checkbox" defaultChecked={!row('SELECT owner FROM weekly_email_opt_out WHERE owner=?',user.id)}/> Email me on Fridays</label>
+   </ActionForm>
+  </Card>}
   <Card>{list.length?list.map(item=><Link href={item.href} key={item.id} className={'list-row '+(!item.read?'unread':'')}><strong>{item.body}</strong><span>{date(item.created)}</span></Link>):<Empty title="You’re all caught up"/>}</Card>
  </>
 }

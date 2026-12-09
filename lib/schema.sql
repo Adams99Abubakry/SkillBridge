@@ -100,3 +100,7 @@ CREATE TABLE IF NOT EXISTS email_outbox(
  attempts INTEGER NOT NULL DEFAULT 0, milestone TEXT REFERENCES milestones(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS email_outbox_pending ON email_outbox(status,available);
+
+CREATE TABLE IF NOT EXISTS weekly_email_opt_out(
+ owner TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);

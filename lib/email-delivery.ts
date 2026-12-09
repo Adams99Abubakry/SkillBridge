@@ -77,10 +77,22 @@ export function consumeEmailCode(email: string,purpose: EmailPurpose,digest: str
     email,purpose,digest,Date.now()).changes
 }
 
-const eligible = `p.verified=1 AND (o.kind='security' OR (o.kind='alert' AND p.alerts=1) OR
+const eligible = `((o.id LIKE 'weekly:%' AND NOT EXISTS(
+ SELECT 1 FROM weekly_email_opt_out w WHERE w.owner=o.owner
+ )) OR (p.verified=1 AND (o.kind='security' OR (o.kind='alert' AND p.alerts=1) OR
  (o.kind='reminder' AND p.reminders=1 AND EXISTS(SELECT 1 FROM milestones m JOIN contracts c ON c.id=m.contract
- WHERE m.id=o.milestone AND m.status='Pending' AND c.status='Active' AND m.due>=?)))`
-const lagosDate = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+ WHERE m.id=o.milestone AND m.status='Pending' AND c.status='Active' AND m.due>=?)))))`
+const lagosDate = (now=new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).format(now)
+
+export async function queueFridayReminder(now=new Date()){
+ const today=lagosDate(now)
+ if(!emailSettings()||new Date(today+'T12:00:00Z').getUTCDay()!==5)return 0
+ return emailMutation(()=>Number(run(`INSERT OR IGNORE INTO email_outbox(id,owner,kind,subject,body,href,created,available)
+   SELECT 'weekly:'||?||':'||u.id,u.id,'reminder','Your Friday SkillBridge check-in',
+   'Set aside a few minutes to browse new jobs and short gigs, update your profile, or take the next step on an assessment.','/dashboard',?,?
+   FROM users u WHERE NOT EXISTS(SELECT 1 FROM weekly_email_opt_out w WHERE w.owner=u.id)`,
+   today,now.getTime(),now.getTime()).changes))
+}
 
 export async function queueMilestoneReminders() {
   if (!emailSettings()) return
@@ -112,7 +124,7 @@ export async function deliverQueuedEmails(batchSize=8) {
     const remaining = Math.min(batchSize,170-sent)
     if (remaining<=0) return []
     const messages = rows(`SELECT o.*,u.email FROM email_outbox o JOIN users u ON u.id=o.owner
-      JOIN email_preferences p ON p.owner=o.owner
+      LEFT JOIN email_preferences p ON p.owner=o.owner
       WHERE o.status='pending' AND o.available<=? AND o.created>? AND ${eligible}
       ORDER BY CASE o.kind WHEN 'security' THEN 0 WHEN 'reminder' THEN 1 ELSE 2 END,o.created LIMIT ?`,
       now,now-7*oneDay,today,remaining)
