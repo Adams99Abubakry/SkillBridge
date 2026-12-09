@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { extraRoleQuestions,extraSharedQuestions } from './quiz-question-bank'
 import { careers } from './careers'
 import { catalog,type Question } from './catalog'
 
@@ -64,14 +65,19 @@ export function roleQuizTemplates(){
  return careers.map(role=>({
   id:'quiz-'+role.id,skill:role.skill,level:'Foundation',format:'Quiz',
   title:role.label+' skills assessment',
-  detail:role.id==='software'?'Answer multiple-choice questions and complete a JavaScript challenge. Get your grade immediately.':'Answer role-specific multiple-choice questions and get your grade immediately.',
-  questions:role.id==='software'||role.id==='data'
-   ?catalog.find(item=>item.id===(role.id==='software'?'javascript':'data'))!.questions
-   :[...roles[role.id],...shared].map(makeQuestion),
+  detail:role.id==='software'?'Answer 20 multiple-choice questions and complete a JavaScript challenge. Get your grade immediately.':'Answer 20 multiple-choice questions and get your grade immediately.',
+  questions:[
+   ...(role.id==='software'||role.id==='data'
+    ?catalog.find(item=>item.id===(role.id==='software'?'javascript':'data'))!.questions
+    :roles[role.id].map(makeQuestion)),
+   ...extraRoleQuestions[role.id].map(question=>makeQuestion(question.split('|'))),
+   ...shared.map(makeQuestion),
+   ...extraSharedQuestions.map(question=>makeQuestion(question.split('|'))),
+  ],
  }))
 }
 export function quizSnapshot(questions:Question[]){
- return shuffle(questions).slice(0,6).map(question=>{
+ return shuffle(questions).slice(0,20).map(question=>{
   const correct=question.options![question.answer!]
   const options=shuffle(question.options!)
   return {...question,options,answer:options.indexOf(correct)}

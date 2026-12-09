@@ -107,6 +107,7 @@ test('Private profiles, resume protection, score, credential verification and in
  await expect(page.getByRole('radio').first()).toBeVisible()
  const saved=connection.prepare('SELECT snapshot FROM attempts WHERE id=?').get(attemptId) as {snapshot:string}
  const questions=JSON.parse(saved.snapshot) as {answer:number}[]
+ expect(questions).toHaveLength(20)
  for(const [index,question] of questions.entries())
   await page.locator('input[name=q'+index+'][value="'+question.answer+'"]').check()
  expect(await page.locator('textarea').evaluate(element=>['copy','cut','paste','drop'].map(type=>

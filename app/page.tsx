@@ -19,8 +19,8 @@ export default async function Home(){
    <div className="catalog-grid">{jobs.map(job=><Card icon={BriefcaseBusiness} key={job.id} title={job.title} description={job.organization+' · '+job.location}><Link className="text-link" href={'/jobs?id='+job.id}>{user?'View role':'Join to view role'} <ArrowUpRight size={16}/></Link></Card>)}</div>
    <Link className="text-link" href="/jobs">Browse job previews <ArrowUpRight size={16}/></Link>
   </section>
-  <section className="landing-divider"><div className="wrap landing-section"><div className="landing-heading"><p className="eyebrow">SHORT GIGS</p><h2>Small jobs. Clear rates.</h2><p>Browse small fixed-price projects and limited-hours work from Freelancer.com.</p></div>
-   {gigs.length>0&&<div className="catalog-grid">{gigs.map(gig=><Card key={gig.id} icon={Zap} title={gig.title} description={gig.organization}><p>{money(gig.min,gig.currency)}–{money(gig.max,gig.currency)}{gig.kind==='Hourly gig'?'/hr':' budget'}</p><Link className="text-link" href={'/jobs?id='+gig.id}>{user?'View gig':'Join to view gig'} <ArrowUpRight size={16}/></Link></Card>)}</div>}
+  <section className="landing-divider"><div className="wrap landing-section"><div className="landing-heading"><p className="eyebrow">SHORT GIGS</p><h2>Small jobs. Clear rates.</h2><p>Browse small fixed-price projects and limited-hours work.</p></div>
+   {gigs.length>0&&<div className="catalog-grid">{gigs.map(gig=><Card key={gig.id} icon={Zap} title={gig.title} description={gig.industry}><p>{money(gig.min,gig.currency)}–{money(gig.max,gig.currency)}{gig.kind==='Hourly gig'?'/hr':' budget'}</p><Link className="text-link" href={'/jobs?id='+gig.id}>{user?'View gig':'Join to view gig'} <ArrowUpRight size={16}/></Link></Card>)}</div>}
    <Link className="btn outline" href="/marketplace?gigs=1">Explore short gigs <ArrowUpRight size={16}/></Link>
   </div></section>
  </>}/></main><Footer/></>

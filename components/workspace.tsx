@@ -1,3 +1,4 @@
+import { gigSource } from '@/lib/gigs'
 import Link from 'next/link'
 import { ArrowRight, ClipboardList, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 import { AdminInvitation } from './admin-invitation'
@@ -54,7 +55,7 @@ export function Dashboard({user}:{user:RecordRow}){
  const applications=count('SELECT COUNT(*) n FROM applications WHERE owner=?')
  const result=score(user.id)
  const latest=rows('SELECT a.id,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? ORDER BY a.created DESC LIMIT 5',user.id)
- const opportunities=rows('SELECT id,title,organization,location,industry,skills,work FROM jobs WHERE active=1 AND (expires IS NULL OR expires>?) ORDER BY created DESC LIMIT 500',serverTime())
+ const opportunities=rows('SELECT id,title,organization,location,industry,skills,work,source FROM jobs WHERE active=1 AND (expires IS NULL OR expires>?) ORDER BY created DESC LIMIT 500',serverTime())
  .map(job=>({job,rank:relevance({title:job.title,industry:job.industry,skills:job.skills,work:job.work,location:job.location},
  {role:user.career_role,headline:user.headline,skills:user.skills,location:user.location,country:user.country,work:user.work})}))
  .sort((a,b)=>b.rank-a.rank).slice(0,3).map(item=>item.job)
@@ -62,7 +63,7 @@ export function Dashboard({user}:{user:RecordRow}){
  <div className="workspace-banner"><div><span className="eyebrow"><Sparkles size={15}/> PROFESSIONAL IDENTITY</span><h2>Get your profile ready.</h2><p>Add your headline, bio, location, skills and a portfolio project.</p><Link className="btn primary" href="/workspace-profile">Edit your profile <ArrowRight size={17}/></Link></div><div className="progress-disc" style={{background:'conic-gradient(var(--green) '+completion+'%, var(--line) 0)'}}><strong>{completion}%</strong></div></div>
  <div className="stats-grid">{[[Gauge,'SkillBridge Score',result??'—','credentials'],[ShieldCheck,'Active credentials',credentialCount,'credentials'],[GraduationCap,'Pending assessments',active,'assessments'],[BriefcaseBusiness,'Applications',applications,'applications']].map(([Icon,title,value,href])=>{const Symbol=Icon as typeof Gauge;return <Link className="stat" href={'/'+href} key={String(title)}><span className="tile-icon"><Symbol size={19}/></span><strong>{String(value)}</strong><span>{String(title)}</span></Link>})}</div>
  <div className="columns"><Card title="Recent assessments">{latest.length?latest.map(item=><Link className="list-row" href={'/assessment/'+item.id} key={item.id}><strong>{item.title}</strong><span>{item.score===null?item.status:item.score+'%'}</span></Link>):<Empty title="No assessments yet"><Link className="text-link" href="/assessments">View assessments <ArrowRight size={16}/></Link></Empty>}</Card>
- <Card title={user.career_role?'Recommended jobs':'Latest opportunities'}>{opportunities.length?opportunities.map(item=><Link className="list-row" href={'/jobs?id='+item.id} key={item.id}><strong>{item.title}</strong><span>{item.organization}</span></Link>):<Empty title="No active job listings"/>}</Card></div>
+ <Card title={user.career_role?'Recommended jobs':'Latest opportunities'}>{opportunities.length?opportunities.map(item=><Link className="list-row" href={'/jobs?id='+item.id} key={item.id}><strong>{item.title}</strong><span>{item.source===gigSource?item.industry:item.organization}</span></Link>):<Empty title="No active job listings"/>}</Card></div>
  <div className="columns"><Card title="Portfolio projects" icon={FolderOpen} description={count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')+' projects'}><Link className="text-link" href="/workspace-profile#portfolio">Manage portfolio <ArrowRight size={16}/></Link></Card><Card title="Career assistant" icon={Sparkles} description="Get guidance based on your profile and assessment history."><Link className="text-link" href="/career">Get career guidance <ArrowRight size={16}/></Link></Card></div></>
 }
 
