@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { Search, UsersRound } from 'lucide-react'
-import { rows,row,type RecordRow } from '@/lib/db'
+import { rows,row,serverTime,type RecordRow } from '@/lib/db'
 import { ActionForm } from './forms'
 import { VerificationBadges } from './identity'
 import { param,type Query } from './opportunities'
@@ -20,7 +20,7 @@ export function AdminUsers({operator,query}:{operator:RecordRow;query:Query}){
  const count=Number(row('SELECT count(*) AS n '+accounts+' '+where,...filters)?.n)
  const pages=Math.max(1,Math.ceil(count/pageSize))
  const page=Math.max(1,Math.min(pages,Math.trunc(Number(param(query,'page')))||1))
- const now=Date.now()
+ const now=serverTime()
  const users=rows(`SELECT u.id,u.email,u.role,u.created,p.name,p.slug,p.public,
   EXISTS(SELECT 1 FROM email_preferences e WHERE e.owner=u.id AND e.verified=1) AS email_verified,
   (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expiry>?) AS active_sessions
