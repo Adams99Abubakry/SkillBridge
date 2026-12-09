@@ -21,11 +21,11 @@ function initialize(db:DatabaseSync){
   for(const table of ['identity_checks','identity_provider_sessions']){
     if(!db.prepare('PRAGMA table_info('+table+')').all().some(column=>column.name==='face_verified'))db.exec('ALTER TABLE '+table+' ADD COLUMN face_verified INTEGER NOT NULL DEFAULT 0 CHECK(face_verified IN (0,1))')
   }
-  const insert = db.prepare('INSERT INTO templates VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,detail=excluded.detail,questions=excluded.questions')
-  const official=process.env.VERCEL==='1'?JSON.parse(readFileSync(join(process.cwd(),'content/official-jobs.json'),'utf8')) as Array<Record<string,SQLInputValue>>:[]
+  const insert = db.prepare('INSERT INTO templates VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,detail=excluded.detail,questions=excluded.questions WHERE title IS NOT excluded.title OR detail IS NOT excluded.detail OR questions IS NOT excluded.questions')
   db.exec('BEGIN')
   for(const t of [...catalog,...careerCases(),...roleQuizTemplates().map(template=>({...template,duration:0}))])insert.run(t.id,t.skill,t.level,t.format,t.title,t.detail,JSON.stringify(t.questions),t.duration)
-  if(official.length&&!db.prepare('SELECT id FROM jobs WHERE source IS NOT NULL LIMIT 1').get()){
+  if(process.env.VERCEL==='1'&&!db.prepare('SELECT id FROM jobs WHERE source IS NOT NULL LIMIT 1').get()){
+    const official=JSON.parse(readFileSync(join(process.cwd(),'content/official-jobs.json'),'utf8')) as Array<Record<string,SQLInputValue>>
     const fields=['id','organization','title','detail','location','work','kind','level','skills','industry','source','url','checked','created']
     const listing=db.prepare('INSERT OR IGNORE INTO jobs('+fields.join(',')+') VALUES('+fields.map(()=>'?').join(',')+')')
     for(const item of official)listing.run(...fields.map(key=>item[key]))

@@ -4,7 +4,7 @@ import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync,backup } from 'node:sqlite'
-import { brotliCompressSync,brotliDecompressSync } from 'node:zlib'
+import { brotliCompressSync,brotliDecompressSync,constants as compression } from 'node:zlib'
 import { BlobPreconditionFailedError, BlobNotFoundError, BlobError, get, head, put } from '@vercel/blob'
 import { blobDatabase } from './hosting'
 
@@ -26,7 +26,7 @@ function seal(bytes:Buffer){
  const iv=randomBytes(12)
  const cipher=createCipheriv('aes-256-gcm',key(),iv)
  cipher.setAAD(Buffer.from(format+pathname))
- const encrypted=Buffer.concat([cipher.update(brotliCompressSync(bytes)),cipher.final()])
+ const encrypted=Buffer.concat([cipher.update(brotliCompressSync(bytes,{params:{[compression.BROTLI_PARAM_QUALITY]:4}})),cipher.final()])
  return Buffer.concat([Buffer.from(format),iv,cipher.getAuthTag(),encrypted])
 }
 function open(bytes:Buffer){
@@ -55,16 +55,19 @@ function normalizeEtag(value:string){
  return value.trim().replace(/^W\//,'').replace(/^"|"$/g,'')
 }
 async function loadForWrite(){
- for(let attempt=0;attempt<3;attempt++){
-  const current=await head(pathname).catch(error=>{
-   if(error instanceof BlobNotFoundError)return null
-   throw error
-  })
-  if(!current)return {etag:undefined,bytes:undefined}
-  const version=await load()
-  if(version.etag&&normalizeEtag(version.etag)===normalizeEtag(current.etag))return {etag:current.etag,bytes:version.bytes}
+ const version=await load()
+ if(version.etag)return {...version,etag:normalizeEtag(version.etag)}
+ if(!version.bytes)return version
+ // Older Blob responses may omit the version header. Avoid overwriting without it.
+ const current=await head(pathname).catch(error=>{
+  if(error instanceof BlobNotFoundError)return null
+  throw error
+ })
+ if(current){
+  const confirmed=await load()
+  if(confirmed.etag&&normalizeEtag(confirmed.etag)===normalizeEtag(current.etag))return {...confirmed,etag:current.etag}
  }
- throw new StateConflict('The database changed while it was being read')
+ throw new StateConflict('The database version could not be confirmed')
 }
 export function stateDatabase(){
  return active.getStore()||cached?.db

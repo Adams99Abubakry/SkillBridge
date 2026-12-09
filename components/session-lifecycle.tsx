@@ -6,9 +6,10 @@ const changeKey='skillbridge-session-change'
 const checkKey='skillbridge-session-check'
 const checkEvery=24*60*60*1000
 
-export function publishSessionChange(){
+export function publishSessionChange(freshSession=false){
  try{
-  sessionStorage.removeItem(checkKey)
+  if(freshSession)sessionStorage.setItem(checkKey,String(Date.now()))
+  else sessionStorage.removeItem(checkKey)
   localStorage.setItem(changeKey,String(Date.now()))
  }catch{}
 }

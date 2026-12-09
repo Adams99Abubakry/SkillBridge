@@ -13,8 +13,10 @@ import { Admin } from '@/components/admin'
 const sections=['login','register','recover','dashboard','workspace-profile','assessments','credentials','jobs','applications','marketplace','contracts','employer','talent','messages','notifications','career','billing','security','identity','admin','verify','privacy','terms','contact']
 const open=['jobs','marketplace','employer','verify','privacy','terms','contact','login','register','recover']
 export default async function Section({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Query>}){
- const [{section},query,user]=await Promise.all([params,searchParams,current()])
- if(user&&['login','register','recover'].includes(section))redirect('/dashboard')
+ const [{section},query]=await Promise.all([params,searchParams])
+ const authPage=['login','register','recover'].includes(section)
+ const user=await current({loadForGuest:!authPage})
+ if(user&&authPage)redirect('/dashboard')
  if(!sections.includes(section))notFound()
  if(section==='verify'&&param(query,'id'))redirect('/verify/'+encodeURIComponent(param(query,'id')))
  if(!open.includes(section)&&!user)redirect('/login')

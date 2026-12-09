@@ -56,7 +56,7 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
       if(response.ok&&next.adminClaimed){try{sessionStorage.removeItem(inviteStorageKey)}catch{}}
       if(response.ok&&next.external){window.location.assign(next.external);return}
       if(response.ok&&next.href&&['register','login','logout','logout-all','recover','close-account'].includes(action)){
-        publishSessionChange()
+        publishSessionChange(action==='login'||action==='register')
         window.location.replace(next.href)
         return
       }

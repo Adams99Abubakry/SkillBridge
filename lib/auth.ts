@@ -19,10 +19,10 @@ export async function matches(password:string,stored?:string){
   const [salt, hash] = (stored || '00000000000000000000000000000000:'+ '00'.repeat(64)).split(':')
   return timingSafeEqual(await derive(password,salt,64) as Buffer,Buffer.from(hash,'hex')) && Boolean(stored)
 }
-export async function current(){
+export async function current({loadForGuest=true}={}){
   if(catalogOnly)return undefined
   const cookie=(await cookies()).get(sessionCookie)?.value
-  await ready(Boolean(cookie))
+  if(cookie||loadForGuest)await ready(Boolean(cookie))
   if(!cookie) return undefined
   return row(`SELECT p.*,u.email,u.role,s.token AS session,s.expiry AS session_expiry FROM sessions s JOIN users u ON u.id=s.user_id
     JOIN profiles p ON p.id=u.id WHERE s.token=? AND s.expiry>?`,digest(cookie),Date.now())
