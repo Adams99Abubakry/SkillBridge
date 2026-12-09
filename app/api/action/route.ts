@@ -754,11 +754,15 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
           check(run('UPDATE jobs SET active=0 WHERE id=?',target).changes,'Listing unavailable.')
           run('INSERT OR IGNORE INTO job_moderation VALUES(?,?,?)',target,user.id,millis())
           run('INSERT INTO verification_logs VALUES(?,?,?,?)',id(),target,'Removed by administrator',millis())
+        }else if(action==='admin-revoke-sessions'){
+          check(target!==user.id,'Use Account security to manage your own sessions.')
+          requireRow(row('SELECT id FROM users WHERE id=?',target),'Account unavailable.')
+          check(run('DELETE FROM sessions WHERE user_id=? AND expiry>?',target,millis()).changes,'No active sessions to revoke.',409)
         }else if(action==='admin-role'){
           check(target!==user.id,'You cannot change your own role.')
           const role=required('role')
           check(['member','admin','moderator','support'].includes(role),'Invalid role.')
-          run('UPDATE users SET role=? WHERE id=?',role,target)
+          check(run('UPDATE users SET role=? WHERE id=? AND role<>?',role,target,role).changes,'Choose a different role for an existing account.',409)
           run('DELETE FROM sessions WHERE user_id=?',target)
         }else if(action==='admin-dispute'){
           check(run("UPDATE disputes SET status='Resolved' WHERE id=? AND status='Open'",target).changes,'No open dispute was found.')

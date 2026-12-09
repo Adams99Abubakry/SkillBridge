@@ -406,3 +406,11 @@ html{scroll-padding-top:82px}
  .shell{grid-template-rows:auto 1fr}
  .sidebar{position:sticky;top:0;align-self:start;z-index:20}
 }
+
+.admin-account{padding-block:12px;border-bottom:1px solid var(--line)}
+.admin-account summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none}
+.admin-account summary::-webkit-details-marker{display:none}
+.admin-account summary::after{content:'+';font-weight:700}
+.admin-account[open] summary::after{content:'−'}
+.admin-account summary>span:first-child{display:grid;gap:2px;overflow-wrap:anywhere;flex:1}
+.admin-account>.stack{margin-top:12px}
