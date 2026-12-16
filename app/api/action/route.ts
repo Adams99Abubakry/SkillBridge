@@ -76,10 +76,13 @@ export async function POST(request:NextRequest){
         check(user?.email===address.data,'Sign in to verify your email address.',401)
       }
       const ip=request.headers.get('x-real-ip')||request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||'local'
-      const result=await issueEmailCode(address.data,purpose,digest(ip))
+      const result=await issueEmailCode(address.data,purpose,digest(ip),
+        purpose==='login'?String(form.get('password')??'').slice(0,128):undefined)
+      check(result!=='invalid','Email or password is incorrect.',401)
       check(result!=='limited','Wait at least one minute before requesting another code. Try again later if you reached the limit.',429)
       check(result!=='unavailable','Email delivery is temporarily unavailable.',503)
-      return response({message:'If this address is eligible, a code will arrive shortly. Check your inbox and spam folder.'})
+      return response({message:purpose==='login'?'Sign-in code sent. Check your inbox and spam folder.':
+        'If this address is eligible, a code will arrive shortly. Check your inbox and spam folder.'})
     }
     if(action==='identity-instant-refresh'){
       const user=await current()
@@ -194,9 +197,14 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       }
       if(action==='login'){
         check(await matches(String(form.get('password')??'').slice(0,128),user?.password)&&user,'Email or password is incorrect.',401)
+        const emailConfigured=Boolean(emailSettings())
+        check(emailConfigured||process.env.VERCEL!=='1','Email sign-in is temporarily unavailable.',503)
+        const proof=emailConfigured?checkEmailCode(address,'login',text('email_code',16)):undefined
+        check(!emailConfigured||proof,'Enter a valid six-digit sign-in code.',401)
         const {session,upgraded}=transaction(()=>{
           const active=requireRow(row('SELECT password FROM users WHERE id=?',user.id))
           check(active.password===user.password,'Your password changed. Sign in again.',409)
+          if(proof)check(consumeEmailCode(address,'login',proof),'Your sign-in code expired. Request a new one.',401)
           const upgraded=Boolean(invitation&&redeemAdminInvite(user.id,address,invitation))
           audit(user.id,'Successful sign-in',user.id)
           return {session:createSession(user.id,device),upgraded}
@@ -218,6 +226,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
           'Email reset is unavailable for this account.',403)
         check(consumeEmailCode(address,'recover',proof),'This email code is no longer valid.',409)
         run('UPDATE users SET password=?,recovery=NULL WHERE id=?',hash,user.id)
+        run("DELETE FROM email_codes WHERE email=? AND purpose='login'",address)
         run('INSERT INTO email_preferences(owner,verified) VALUES(?,1) ON CONFLICT(owner) DO UPDATE SET verified=1',user.id)
         run('DELETE FROM sessions WHERE user_id=?',user.id)
         audit(user.id,'Password reset by email',user.id)
@@ -332,6 +341,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       const hash=await passwordHash(password())
       transaction(()=>{
         check(run('UPDATE users SET password=?,recovery=NULL WHERE id=? AND password=?',hash,user.id,previous).changes,'Your password changed. Try again.',409)
+        run("DELETE FROM email_codes WHERE email=? AND purpose='login'",user.email)
         run('DELETE FROM sessions WHERE user_id=? AND token<>?',user.id,user.session)
         audit(user.id,'Password changed',user.id)
         run("DELETE FROM email_codes WHERE email=? AND purpose='recover'",user.email)
@@ -647,6 +657,14 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       run('UPDATE messages SET read=1 WHERE sender=? AND recipient=?',target,user.id)
       return ok('Messages marked as read.')
     }
+    if(action==='job-digest-preference'){
+      if(form.has('digest'))run('DELETE FROM job_digest_opt_out WHERE owner=?',user.id)
+      else transaction(()=>{
+        run('INSERT OR IGNORE INTO job_digest_opt_out(owner) VALUES(?)',user.id)
+        run("DELETE FROM email_outbox WHERE owner=? AND id LIKE 'job-digest:%' AND status='pending'",user.id)
+      })
+      return ok('Daily job digest preference saved.')
+    }
     if(action==='weekly-email'){
       if(form.has('weekly'))run('DELETE FROM weekly_email_opt_out WHERE owner=?',user.id)
       else run('INSERT OR IGNORE INTO weekly_email_opt_out(owner) VALUES(?)',user.id)
@@ -662,7 +680,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
         run(`INSERT INTO email_preferences VALUES(?,1,?,?) ON CONFLICT(owner)
           DO UPDATE SET verified=1,alerts=excluded.alerts,reminders=excluded.reminders`,
           user.id,Number(form.has('alerts')),Number(form.has('reminders')))
-        if(!form.has('alerts'))run("DELETE FROM email_outbox WHERE owner=? AND kind='alert' AND status='pending'",user.id)
+        if(!form.has('alerts'))run("DELETE FROM email_outbox WHERE owner=? AND kind='alert' AND status='pending' AND id NOT LIKE 'job-digest:%'",user.id)
       })
       return ok('Email preferences saved.')
     }

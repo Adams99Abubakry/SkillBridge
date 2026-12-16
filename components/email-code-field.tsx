@@ -3,8 +3,8 @@
 import { useEffect,useRef,useState,type ChangeEvent,type MouseEvent } from 'react'
 import type { EmailPurpose } from '@/lib/email-delivery'
 
-export async function requestEmailCode(email:string,purpose:EmailPurpose){
- const response=await fetch('/api/action',{method:'POST',body:new URLSearchParams({_action:'email-code',email,purpose})})
+export async function requestEmailCode(email:string,purpose:EmailPurpose,password=''){
+ const response=await fetch('/api/action',{method:'POST',body:new URLSearchParams({_action:'email-code',email,purpose,...(purpose==='login'?{password}:{})})})
  const {message}=await response.json() as {message:string}
  return {ok:response.ok,status:response.status,message}
 }
@@ -63,7 +63,7 @@ export function EmailCodeField({purpose,address,verifying=false,invalid=false,au
   setBusy(true)
   setFeedback(undefined)
   try{
-   const result=await requestEmailCode(email,purpose)
+   const result=await requestEmailCode(email,purpose,String(event.currentTarget.form?.querySelector<HTMLInputElement>('input[name=password]')?.value??''))
    setFeedback({error:!result.ok,text:result.message})
    if(result.ok||result.status===429)setCooldown(60)
   }catch{

@@ -18,7 +18,7 @@ export function Theme(){
 
 type Result={message:string;href?:string;answer?:string;mode?:string;external?:string;adminClaimed?:boolean}
 export function ActionForm({action,id,children,button='Save',kind='primary',inline=false,reset=false,arrow=false,emailVerification}:{
-  action:string;id?:string;children?:ReactNode;button?:string;kind?:string;inline?:boolean;reset?:boolean;arrow?:boolean;emailVerification?:'register'|'recover'
+  action:string;id?:string;children?:ReactNode;button?:string;kind?:string;inline?:boolean;reset?:boolean;arrow?:boolean;emailVerification?:'register'|'recover'|'login'
 }){
   const router=useRouter()
   const submitting=useRef(false)
@@ -38,7 +38,7 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
       const data=new FormData(form)
       if(emailVerification&&!registrationEmail){
         const email=String(data.get('email')??'').trim()
-        const codeRequest=await requestEmailCode(email,emailVerification)
+        const codeRequest=await requestEmailCode(email,emailVerification,String(data.get('password')??''))
         if(codeRequest.ok)setRegistrationEmail(email)
         else{
           setFailed(true)
@@ -71,7 +71,7 @@ export function ActionForm({action,id,children,button='Save',kind='primary',inli
   return <form className={inline?'action-inline':'action-form'} onSubmit={submit}>
       {emailVerification?<div className="action-form" hidden={Boolean(registrationEmail)}>{children}</div>:children}
       {registrationEmail&&emailVerification&&<section className="recovery-box" aria-label="Verify your email">
-        <h2>Verify your email</h2>
+        <h2>{action==='login'?'Confirm your sign-in':'Verify your email'}</h2>
         <p>Check <strong>{registrationEmail}</strong> for your 6-digit code.</p>
         <EmailCodeField automatic purpose={emailVerification} address={registrationEmail} verifying={busy} invalid={failed}/>
         {busy&&<p className="code-progress" role="status"><LoaderCircle className="spin" size={16}/> Verifying code…</p>}

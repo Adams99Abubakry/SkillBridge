@@ -20,6 +20,7 @@ export function emailSettings() {
 export type EmailMessage = {
   subject: string
   body: string
+  listings?: {title:string;details:string;href:string}[]
   code?: string
   href?: string
   action?: string
@@ -34,6 +35,7 @@ export function renderEmail(message: EmailMessage, origin: string) {
   const action = escapeHTML(message.action ?? 'Open SkillBridge')
   const logo = escapeHTML(new URL('/email-logo.png', origin).href)
   const settings = escapeHTML(new URL('/notifications', origin).href)
+  const listings = (message.listings??[]).map(item=>({...item,url:new URL(item.href,origin).href}))
   const htmlContent = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
 <body style="margin:0;background:#edf2eb;color:#202824;font-family:Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#edf2eb"><tr><td align="center" style="padding:28px 12px">
@@ -43,6 +45,8 @@ export function renderEmail(message: EmailMessage, origin: string) {
 <td style="padding-left:10px;color:#ffffff;font-size:24px;font-weight:bold;letter-spacing:-1px">skillbridge<span style="color:#bdf36f">.</span></td></tr></table></td></tr>
 <tr><td style="padding:30px 26px 32px"><h1 style="margin:0 0 14px;font-size:29px;line-height:1.2;letter-spacing:-.8px;color:#18241a">${title}</h1>
 <p style="margin:0;color:#405047;font-size:16px;line-height:1.6;overflow-wrap:anywhere">${body}</p>
+${listings.length ? `<ul style="padding:0;list-style:none;margin:18px 0 0">${listings.map(item=>
+  `<li style="padding:12px 0;border-top:1px solid #d8e2d6"><a style="font-weight:bold;color:#315814" href="${escapeHTML(item.url)}">${escapeHTML(item.title)}</a><br><span style="color:#52615a;font-size:14px">${escapeHTML(item.details)}</span></li>`).join('')}</ul>` : ''}
 ${message.code ? `<p style="margin:24px 0 12px;padding:18px 10px;text-align:center;background:#e5f1dc;border:1px solid #cadaaa;border-radius:8px;color:#223c12;font:bold 30px/1.25 monospace;letter-spacing:.24em">${escapeHTML(message.code)}</p>
 <p style="margin:0;color:#52615a;font-size:13px;line-height:1.55">This code expires in 10 minutes and can only be used once. If you didn’t request it, you can ignore this email.</p>` : ''}
 ${url ? `<p style="margin:24px 0 0"><a href="${escapeHTML(url)}" style="display:inline-block;background:#315814;color:#fff;border-radius:7px;padding:13px 20px;text-decoration:none;font-weight:bold">${action}</a></p>` : ''}
@@ -50,6 +54,7 @@ ${url ? `<p style="margin:24px 0 0"><a href="${escapeHTML(url)}" style="display:
 SkillBridge${message.preferences ? ` · <a href="${settings}" style="color:#315814">Email preferences</a>` : ''}</td></tr></table></td></tr></table></body></html>`
   const textContent = [
     'SkillBridge', message.subject, message.body,
+    ...listings.map(item=>[item.title,item.details,item.url].join('\n')),
     message.code && `Code: ${message.code}\nExpires in 10 minutes. If you didn’t request it, you can ignore this email.`,
     url && `${message.action ?? 'Open SkillBridge'}: ${url}`,
     message.preferences && `Email preferences: ${new URL('/notifications', origin).href}`,

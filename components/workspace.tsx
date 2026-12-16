@@ -32,7 +32,7 @@ export function AuthPage({mode,oauthFailed=false}:{mode:string;oauthFailed?:bool
     description={signup?'Start with your name and email.':recover?'Enter your account email address and choose a new password. We’ll email you a one-time code.':'Sign in to your SkillBridge workspace.'}/>
    {oauthFailed&&<p className="notice error" role="alert">Could not sign in with that provider. Try again or sign in with your password.</p>}
    {recover&&!emailEnabled?<p className="notice">Email password reset is temporarily unavailable.</p>:<ActionForm action={mode}
-    button={signup?'Create account':recover?'Send reset code':'Log in'} emailVerification={emailEnabled&&(signup||recover)?signup?'register':'recover':undefined} arrow>
+    button={signup?'Create account':recover?'Send reset code':'Log in'} emailVerification={emailEnabled?signup?'register':recover?'recover':'login':undefined} arrow>
     {!recover&&<AdminInvitation/>}
     {signup&&<label>Full name<input name="name" autoComplete="name" maxLength={80} required/></label>}
     <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
@@ -136,6 +136,11 @@ export function Notifications({user}:{user:RecordRow}){
   {emailSettings()&&<Card title="Friday reminder" description="A weekly email to check jobs, gigs, and assessments.">
    <ActionForm action="weekly-email" button="Save Friday reminder preference">
     <label className="checkbox"><input name="weekly" type="checkbox" defaultChecked={!row('SELECT owner FROM weekly_email_opt_out WHERE owner=?',user.id)}/> Email me on Fridays</label>
+   </ActionForm>
+  </Card>}
+  {emailSettings()&&<Card title="Daily job digest" description="Get an email when new jobs are available.">
+   <ActionForm action="job-digest-preference" button="Save daily digest preference">
+    <label className="checkbox"><input name="digest" type="checkbox" defaultChecked={!row('SELECT owner FROM job_digest_opt_out WHERE owner=?',user.id)}/> Email me new jobs daily</label>
    </ActionForm>
   </Card>}
   <Card>{list.length?list.map(item=><Link href={item.href} key={item.id} className={'list-row '+(!item.read?'unread':'')}><strong>{item.body}</strong><span>{date(item.created)}</span></Link>):<Empty title="You’re all caught up"/>}</Card>
