@@ -1,7 +1,10 @@
 import type { NextConfig } from 'next'
 const config: NextConfig = {
   poweredByHeader:false,
-  outputFileTracingIncludes:{'/*':['./lib/schema.sql','./content/official-jobs.json']},
+  outputFileTracingIncludes:{
+    '/*':['./lib/schema.sql','./content/official-jobs.json'],
+    '/api/credentials/*/certificate':['./public/email-logo.png','./lib/certificate-assets/*.ttf'],
+  },
   distDir:process.env.SKILLBRIDGE_DIST_DIR || '.next',
   async headers(){return [{source:'/:path*',headers:[
     {key:'X-Content-Type-Options',value:'nosniff'},

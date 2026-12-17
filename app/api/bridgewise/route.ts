@@ -18,6 +18,14 @@ const payload = z.object({
 
 const reply = (data:object,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store'}})
 
+export async function GET(){
+  try {
+    return reply({signedIn:Boolean(await current({loadForGuest:false}))})
+  } catch {
+    return reply({error:'Could not check your sign-in status. Try again.'},503)
+  }
+}
+
 export async function POST(request:Request){
   try {
     const origin = process.env.PUBLIC_APP_URL || request.url

@@ -3,11 +3,12 @@ import { notFound,redirect } from 'next/navigation'
 import { ArrowRight, BadgeCheck } from 'lucide-react'
 import { ActionForm } from '@/components/forms'
 import { QuizAttempt } from '@/components/quiz-attempt'
-import { PASSING_SCORE } from '@/lib/assessment'
+import { assessmentMinutes } from '@/lib/assessment-timing'
+import { PASSING_SCORE, restorePassedCredentials } from '@/lib/assessment'
 import type { Question } from '@/lib/catalog'
 import { Area, Back, Card, date, Shell, Title } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
-import { row } from '@/lib/db'
+import { row, serverTime } from '@/lib/db'
 import type { InterviewTurn } from '@/lib/interview'
 
 const reviewText={
@@ -25,16 +26,20 @@ export default async function Assessment({params}:{params:Promise<{id:string}>})
  const running=attempt.status==='In progress'
  if(running&&!quiz)redirect('/assessments')
  const transcript=attempt.format==='Interview'?JSON.parse(attempt.answers) as InterviewTurn[]:[]
- const started=running&&Boolean(attempt.agreed_at)
+ const timeLeft=attempt.expires_at?Number(attempt.expires_at)-serverTime():null
+ const expired=attempt.status==='Expired'||(running&&timeLeft!==null&&timeLeft<=0)
+ const started=running&&!expired&&Boolean(attempt.agreed_at)
  const questions=started?(JSON.parse(attempt.snapshot) as Question[]).map(({prompt,options})=>({prompt,options:options!})):[]
  const graded=quiz&&!running?JSON.parse(attempt.answers) as {coding?:{passed:number;total:number}}:null
  const passed=attempt.status==='Complete'&&Number(attempt.score)>=PASSING_SCORE
+ if(passed)await restorePassedCredentials(user.id)
  const credential=row('SELECT id FROM credentials WHERE attempt=? AND revoked IS NULL',id)
  return <Shell user={user} active="assessments">
   <Back href="/assessments" label="Back to assessments"/>
-  <Title eyebrow={attempt.skill.toUpperCase()} title={attempt.title} description={running?(started?'Your score appears on submission.':'Read the instructions before you begin.'):attempt.status}/>
-  {running?(started?<QuizAttempt id={id} questions={questions} technical={attempt.template==='quiz-software'}/>:<Card title="Before you begin">
+  <Title eyebrow={attempt.skill.toUpperCase()} title={attempt.title} description={expired?'Time is up for this attempt.':running?(started?'Your score appears on submission.':'Read the instructions before you begin.'):attempt.status}/>
+  {expired?<Card title="Assessment time has ended"><Link className="btn primary" href="/assessments">Back to assessments</Link></Card>:running?(started?<QuizAttempt id={id} questions={questions} technical={attempt.template==='quiz-software'} timeLeft={timeLeft}/>:<Card title="Before you begin">
    <ol className="quiz-instructions">
+    <li>You have {assessmentMinutes(attempt.template)} minutes once you start. Your answers are submitted when time runs out if you remain on this page.</li>
     <li>Choose one answer for each question.</li>
     <li>Work independently and stay on this page until you submit.</li>
     {attempt.template==='quiz-software'&&<li>Write your own JavaScript solution directly in the editor.</li>}

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { extraRoleQuestions,extraSharedQuestions } from './quiz-question-bank'
+import { extraRoleQuestions,extraSharedQuestions,additionalRoleQuestions,additionalSharedQuestions } from './quiz-question-bank'
 import { careers } from './careers'
 import { catalog,type Question } from './catalog'
 
@@ -61,23 +61,30 @@ function shuffle<T>(items:T[]){
 function makeQuestion([prompt,correct,...alternatives]:string[]):Question{
  return {prompt,options:[correct,...alternatives],answer:0,explanation:correct}
 }
+export const QUIZ_QUESTION_COUNT=30
+
 export function roleQuizTemplates(){
  return careers.map(role=>({
   id:'quiz-'+role.id,skill:role.skill,level:'Foundation',format:'Quiz',
   title:role.label+' skills assessment',
-  detail:role.id==='software'?'Answer 20 multiple-choice questions and complete a JavaScript challenge. Get your grade immediately.':'Answer 20 multiple-choice questions and get your grade immediately.',
+  detail:role.id==='software'?`Answer ${QUIZ_QUESTION_COUNT} multiple-choice questions and complete a JavaScript challenge. Get your grade immediately.`:`Answer ${QUIZ_QUESTION_COUNT} multiple-choice questions and get your grade immediately.`,
   questions:[
    ...(role.id==='software'||role.id==='data'
     ?catalog.find(item=>item.id===(role.id==='software'?'javascript':'data'))!.questions
     :roles[role.id].map(makeQuestion)),
    ...extraRoleQuestions[role.id].map(question=>makeQuestion(question.split('|'))),
+   ...additionalRoleQuestions[role.id].map(question=>makeQuestion(question.split('|'))),
    ...shared.map(makeQuestion),
    ...extraSharedQuestions.map(question=>makeQuestion(question.split('|'))),
+   ...additionalSharedQuestions.map(question=>makeQuestion(question.split('|'))),
   ],
  }))
 }
 export function quizSnapshot(questions:Question[]){
- return shuffle(questions).slice(0,20).map(question=>{
+ const commonCount=shared.length+extraSharedQuestions.length+additionalSharedQuestions.length
+ const roleCount=questions.length-commonCount
+ const selected=roleCount>=18?[...shuffle(questions.slice(0,roleCount)).slice(0,18),...shuffle(questions.slice(roleCount)).slice(0,12)]:questions
+ return shuffle(selected).slice(0,QUIZ_QUESTION_COUNT).map(question=>{
   const correct=question.options![question.answer!]
   const options=shuffle(question.options!)
   return {...question,options,answer:options.indexOf(correct)}

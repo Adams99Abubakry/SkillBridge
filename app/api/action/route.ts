@@ -7,6 +7,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { current, createSession, limit, matches, passwordHash, renewSession, sessionCookie, sessionMaxAge, sessionNeedsRenewal, token } from '@/lib/auth'
 import { audit,digest,id,notify,row,run,rows,transaction,withMutation,StateConflict,type RecordRow } from '@/lib/db'
+import { assessmentMinutes, QUIZ_DELIVERY_GRACE_MS } from '@/lib/assessment-timing'
 import { quizSnapshot } from '@/lib/role-quiz'
 import type { Question } from '@/lib/catalog'
 import { hasPassedAssessment,issue,PASSING_SCORE } from '@/lib/assessment'
@@ -430,6 +431,8 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       check(assignedTemplates(user.career_role).includes(target),'Update your target role to access a matching assessment.',403)
       const template=requireRow(row('SELECT questions FROM templates WHERE id=?',target))
       const attempt=transaction(()=>{
+        run("UPDATE attempts SET status='Expired',finished=expires_at WHERE owner=? AND template=? AND status='In progress' AND expires_at IS NOT NULL AND expires_at<?",
+          user.id,target,millis()-QUIZ_DELIVERY_GRACE_MS)
         const existing=row("SELECT id FROM attempts WHERE owner=? AND template=? AND status='In progress' ORDER BY created DESC LIMIT 1",user.id,target)
         if(existing) return existing.id
         const key=id()
@@ -441,10 +444,25 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
     }
     if(action==='accept-assessment'){
       check(form.get('agreement')==='on','Agree to the assessment instructions to continue.')
-      const attempt=requireRow(row("SELECT id,status FROM attempts WHERE id=? AND owner=? AND template LIKE 'quiz-%'",target,user.id))
+      const attempt=requireRow(row("SELECT id,status,template,expires_at FROM attempts WHERE id=? AND owner=? AND template LIKE 'quiz-%'",target,user.id))
       check(attempt.status==='In progress','This assessment is already graded.',409)
-      run('UPDATE attempts SET agreed_at=? WHERE id=? AND agreed_at IS NULL',millis(),target)
+      const agreedAt=millis()
+      check(!attempt.expires_at||Number(attempt.expires_at)>agreedAt,'Time is up. Start a new assessment.',409)
+      run('UPDATE attempts SET agreed_at=?,expires_at=? WHERE id=? AND agreed_at IS NULL',
+        agreedAt,agreedAt+assessmentMinutes(attempt.template)*60_000,target)
       return ok('Assessment started.','/assessment/'+target)
+    }
+    if(action==='preview-assessment-code'){
+      const attempt=requireRow(row("SELECT agreed_at,expires_at FROM attempts WHERE id=? AND owner=? AND template='quiz-software' AND status='In progress'",target,user.id))
+      check(attempt.agreed_at,'Start the assessment before running your code.',403)
+      check(!attempt.expires_at||millis()<Number(attempt.expires_at),'Time is up for this assessment.',409)
+      check(limit('quiz-preview:'+user.id,16,60_000),'Too many code runs. Try again shortly.',429)
+      let values:unknown
+      try{values=JSON.parse(required('input',600))}catch{throw new ActionError('Enter a JSON array of numbers, such as [-4, 2, 0, 5].')}
+      const parsed=z.array(z.number()).max(50).safeParse(values)
+      check(parsed.success,'Enter a JSON array with up to 50 numbers.')
+      const preview=await (await import('@/lib/code-grade')).previewCode(required('code',12000),parsed.data)
+      return response(preview)
     }
     if(action==='submit-assessment'){
       const attempt=requireRow(row(`SELECT a.*,t.skill,t.level FROM attempts a JOIN templates t ON t.id=a.template
@@ -452,16 +470,20 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       check(attempt.status==='In progress','This assessment is already graded.',409)
       check(attempt.agreed_at,'Agree to the assessment instructions before submitting.',403)
       check(limit('quiz:'+user.id,15,600000),'Please wait before submitting again.',429)
+      const now=millis()
+      const deadline=Number(attempt.expires_at)||0
+      check(!deadline||now<=deadline+QUIZ_DELIVERY_GRACE_MS,'Time is up. Start a new assessment.',409)
+      const finishing=Boolean(deadline&&now>=deadline-3000)
       const questions=JSON.parse(attempt.snapshot) as Question[]
-      const selections=questions.map((question,index)=>integer('q'+index,0,question.options!.length-1))
+      const selections=questions.map((question,index)=>finishing&&!form.has('q'+index)?null:integer('q'+index,0,question.options!.length-1))
       const feedback=questions.map((question,index)=>({
         prompt:question.prompt,correct:question.answer===selections[index],
         explanation:question.explanation,
       }))
       const quizScore=Math.round(100*feedback.filter(item=>item.correct).length/questions.length)
       const technical=attempt.template==='quiz-software'
-      const code=technical?required('code',12000):''
-      const coding=technical?await (await import('@/lib/code-grade')).gradeCode(code):null
+      const code=technical?(finishing?text('code',12000):required('code',12000)):''
+      const coding=technical?(code?await (await import('@/lib/code-grade')).gradeCode(code):{passed:0,total:6}):null
       const score=coding?(coding.passed===coding.total?quizScore:Math.min(quizScore,PASSING_SCORE-1)):quizScore
       const activity=Object.fromEntries(['copy','paste','focus','screenshotKey'].map(event=>[
        event,Math.max(0,Math.min(1000,Math.floor(Number(form.get('activity_'+event))||0))),
@@ -766,7 +788,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
           const value=integer('score',0,100)
           run("UPDATE attempts SET status='Complete',score=?,feedback=?,review=? WHERE id=?",value,JSON.stringify([{prompt:'Reviewer feedback',explanation:required('detail')}]),attempt.review?'Resolved: '+attempt.review:null,target)
           if(attempt.status==='Complete'&&Number(attempt.score)!==value)run('UPDATE credentials SET revoked=? WHERE attempt=? AND revoked IS NULL',millis(),target)
-          if(attempt.status==='Awaiting review')issue(attempt,attempt.name,value)
+          if(attempt.status==='Awaiting review'||Number(attempt.score)<PASSING_SCORE)issue(attempt,attempt.name,value)
           notify(attempt.owner,'Your assessment review is ready.','/assessment/'+target)
         }else if(action==='admin-revoke'){
           check(run('UPDATE credentials SET revoked=? WHERE id=? AND revoked IS NULL',millis(),target).changes,'Credential is already revoked or missing.')

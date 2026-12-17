@@ -440,3 +440,38 @@ html{scroll-padding-top:82px}
 .bridgewise-input textarea{width:100%;min-width:0;min-height:50px;max-height:155px;resize:vertical}
 .bridgewise-input button{flex-shrink:0}
 @media(max-width:540px){.bridgewise-top,.bridgewise-thread,.bridgewise-composer{padding-inline:12px}.bridgewise-thread{min-height:260px;max-height:48dvh}.bridgewise-turn{max-width:100%}}
+
+.bridgewise-widget{position:fixed;z-index:25;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom))}
+.bridgewise-launcher{display:flex;align-items:center;gap:9px;min-height:48px;padding:0 17px;border:1px solid #bdf36f;border-radius:999px;background:#bdf36f;color:#152117;font:800 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px #101c1450}
+.bridgewise-launcher:hover{background:#d3ff97}
+.bridgewise-widget .bridgewise-chat{position:absolute;right:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;width:min(29rem,calc(100vw - 32px));max-height:min(43rem,calc(100dvh - 92px));box-shadow:0 14px 48px #101c1459}
+.bridgewise-widget .bridgewise-chat[hidden]{display:none}
+.bridgewise-widget .bridgewise-top{padding:12px 15px;gap:9px;flex-shrink:0}
+.bridgewise-widget .bridgewise-mark{width:36px;height:36px;border-radius:11px}
+.bridgewise-widget .bridgewise-top strong{font-size:1rem}
+.bridgewise-widget .bridgewise-top p{font-size:.75rem}
+.bridgewise-close{margin-left:auto;flex-shrink:0}
+.bridgewise-reset+.bridgewise-close{margin-left:0}
+.bridgewise-widget .bridgewise-thread{flex:1;min-height:0;max-height:none;padding:14px 15px}
+.bridgewise-widget .bridgewise-welcome{padding:10px 0}
+.bridgewise-widget .bridgewise-welcome h2,.bridgewise-access h2{font-size:1.35rem}
+.bridgewise-widget .bridgewise-welcome p{margin:8px 0 12px}
+.bridgewise-widget .bridgewise-starters button{font-size:.78rem;padding:6px 9px}
+.bridgewise-access{padding:20px 15px;overflow:auto;min-height:0}
+.bridgewise-access p{color:var(--muted);margin:8px 0 12px}
+.bridgewise-widget .bridgewise-composer{padding:10px 15px 12px;flex-shrink:0}
+@media(max-width:480px){
+ .bridgewise-widget{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom))}
+ .bridgewise-launcher{width:48px;height:48px;padding:0;justify-content:center}
+ .bridgewise-launcher span{display:none}
+ .bridgewise-widget .bridgewise-chat{width:min(29rem,calc(100vw - 20px));max-height:calc(100dvh - 80px - env(safe-area-inset-bottom))}
+ .bridgewise-widget .bridgewise-top,.bridgewise-widget .bridgewise-thread,.bridgewise-widget .bridgewise-composer{padding-inline:12px}
+}
+
+.quiz-clock{position:sticky;top:64px;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;padding:10px 14px;border:1px solid var(--line);border-radius:9px;background:var(--surface);font-weight:700}
+.quiz-clock strong{font-variant-numeric:tabular-nums;font-size:1.12rem}
+.quiz-clock[data-urgent=true]{background:var(--sand);border-color:var(--green)}
+.quiz-code-run{display:flex;flex-wrap:wrap;align-items:end;gap:9px}
+.quiz-code-run label{flex:1 1 14rem;min-width:0}
+.quiz-output{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--band)}
+.quiz-output pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}

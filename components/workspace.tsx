@@ -1,3 +1,4 @@
+import { restorePassedCredentials } from '@/lib/assessment'
 import { gigSource } from '@/lib/gigs'
 import Link from 'next/link'
 import { ArrowRight, ClipboardList, BadgeCheck, BriefcaseBusiness, CheckCircle2, FolderOpen, Gauge, GraduationCap, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
@@ -51,7 +52,7 @@ export function Dashboard({user}:{user:RecordRow}){
  const count=(query:string)=>Number(row(query,user.id)?.n||0)
  const completion=Math.round(100*[user.name,user.headline,user.bio,user.location,user.skills,count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')].filter(Boolean).length/6)
  const credentialCount=count('SELECT COUNT(*) n FROM credentials WHERE owner=? AND revoked IS NULL')
- const active=count("SELECT COUNT(*) n FROM attempts WHERE owner=? AND (status='Awaiting review' OR (status='In progress' AND template LIKE 'quiz-%'))")
+ const active=Number(row("SELECT COUNT(*) n FROM attempts WHERE owner=? AND (status='Awaiting review' OR (status='In progress' AND template LIKE 'quiz-%' AND (expires_at IS NULL OR expires_at>?)))",user.id,serverTime())?.n||0)
  const applications=count('SELECT COUNT(*) n FROM applications WHERE owner=?')
  const result=score(user.id)
  const latest=rows('SELECT a.id,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? ORDER BY a.created DESC LIMIT 5',user.id)
@@ -64,7 +65,7 @@ export function Dashboard({user}:{user:RecordRow}){
  <div className="stats-grid">{[[Gauge,'SkillBridge Score',result??'—','credentials'],[ShieldCheck,'Active credentials',credentialCount,'credentials'],[GraduationCap,'Pending assessments',active,'assessments'],[BriefcaseBusiness,'Applications',applications,'applications']].map(([Icon,title,value,href])=>{const Symbol=Icon as typeof Gauge;return <Link className="stat" href={'/'+href} key={String(title)}><span className="tile-icon"><Symbol size={19}/></span><strong>{String(value)}</strong><span>{String(title)}</span></Link>})}</div>
  <div className="columns"><Card title="Recent assessments">{latest.length?latest.map(item=><Link className="list-row" href={'/assessment/'+item.id} key={item.id}><strong>{item.title}</strong><span>{item.score===null?item.status:item.score+'%'}</span></Link>):<Empty title="No assessments yet"><Link className="text-link" href="/assessments">View assessments <ArrowRight size={16}/></Link></Empty>}</Card>
  <Card title={user.career_role?'Recommended jobs':'Latest opportunities'}>{opportunities.length?opportunities.map(item=><Link className="list-row" href={'/jobs?id='+item.id} key={item.id}><strong>{item.title}</strong><span>{item.source===gigSource?item.industry:item.organization}</span></Link>):<Empty title="No active job listings"/>}</Card></div>
- <div className="columns"><Card title="Portfolio projects" icon={FolderOpen} description={count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')+' projects'}><Link className="text-link" href="/workspace-profile#portfolio">Manage portfolio <ArrowRight size={16}/></Link></Card><Card title="Bridgewise" icon={Sparkles} description="Ask questions, prepare for interviews, and find jobs and gigs."><Link className="text-link" href="/bridgewise">Open Bridgewise <ArrowRight size={16}/></Link></Card></div></>
+ <Card title="Portfolio projects" icon={FolderOpen} description={count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')+' projects'}><Link className="text-link" href="/workspace-profile#portfolio">Manage portfolio <ArrowRight size={16}/></Link></Card></>
 }
 
 export function ProfileEditor({user}:{user:RecordRow}){
@@ -91,20 +92,21 @@ export function Assessments({user}:{user?:RecordRow}){
  const match=careers.find(career=>career.id===user?.career_role)
  const assigned=assignedTemplates(user?.career_role||'')
  const template=assigned[0]?row('SELECT id,skill,level,title,detail FROM templates WHERE id=?',assigned[0]):undefined
- const history=user?rows("SELECT a.id,a.template,a.status,a.score,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? AND (a.status<>'In progress' OR a.template LIKE 'quiz-%') ORDER BY a.created DESC LIMIT 30",user.id):[]
- const ongoing=history.find(item=>item.template===template?.id&&item.status==='In progress')
+ const history=user?rows("SELECT a.id,a.template,a.status,a.score,a.expires_at,t.title FROM attempts a JOIN templates t ON t.id=a.template WHERE a.owner=? AND (a.status<>'In progress' OR a.template LIKE 'quiz-%') ORDER BY a.created DESC LIMIT 30",user.id):[]
+ const ongoing=history.find(item=>item.template===template?.id&&item.status==='In progress'&&(!item.expires_at||Number(item.expires_at)>serverTime()))
  return <><Title eyebrow="DEMONSTRATE YOUR SKILLS" title="Skills assessments" description={match?'Your assessment for '+match.label+'.':'Choose a target role to get an assessment tailored to your work.'} action={<Link href="/workspace-profile" className="btn outline">{match?'Change target role':'Set target role'}</Link>}/>
  {template?<Card icon={ClipboardList} title={template.title} description={template.detail}>
   <div className="tags"><span>Multiple choice</span><span>Instant grade</span>{template.id==='quiz-software'&&<span>JavaScript exercise</span>}</div>
   {ongoing?<Link className="btn primary" href={'/assessment/'+ongoing.id}>Resume assessment <ArrowRight size={16}/></Link>:<ActionForm action="start-assessment" id={template.id} button="View instructions" arrow/>}
  </Card>:<Card><Empty title="Tell us what you want to do"><Link className="text-link" href="/workspace-profile">Update your profile <ArrowRight size={16}/></Link></Empty></Card>}
- <Card title="Assessment history">{history.length?history.map(item=><Link className="list-row" key={item.id} href={'/assessment/'+item.id}><strong>{item.title}</strong><span>{item.status}{item.score!==null?' · '+item.score+'%':''}</span></Link>):<Empty title="No attempts yet"/>}</Card></>
+ <Card title="Assessment history">{history.length?history.map(item=><Link className="list-row" key={item.id} href={'/assessment/'+item.id}><strong>{item.title}</strong><span>{(item.status==='In progress'&&item.expires_at&&Number(item.expires_at)<=serverTime()?'Expired':item.status)}{item.score!==null?' · '+item.score+'%':''}</span></Link>):<Empty title="No attempts yet"/>}</Card></>
 }
-export function Credentials({user}:{user:RecordRow}){
+export async function Credentials({user}:{user:RecordRow}){
+ await restorePassedCredentials(user.id)
  const credentials=rows('SELECT * FROM credentials WHERE owner=? ORDER BY issued DESC',user.id)
  const result=score(user.id)
- return <><Title title="Credentials" description="Share earned credentials and verify them by link or QR code." action={<Link href="/verify" className="btn outline">Verify a credential</Link>}/><Card icon={Gauge} title={'SkillBridge Score · '+(result??'Not yet available')} description="The score averages your most recent valid credential per skill. Credentials issued in the past year have weight 1. Older credentials have weight 0.75."/>
- {credentials.length?<div className="catalog-grid">{credentials.map(item=><Card title={item.skill} key={item.id} icon={BadgeCheck}><p>{item.level} · {item.score}% · {date(item.issued)}</p><Link className="text-link" href={'/verify/'+item.id}>{item.revoked?'View revoked credential':'View credential'} <ArrowRight size={16}/></Link></Card>)}</div>:<Card><Empty title="You haven’t earned any credentials yet"><Link href="/assessments" className="text-link">Find an assessment <ArrowRight size={16}/></Link></Empty></Card>}</>
+ return <><Title title="Credentials" description="Download your assessment certificates and share their verification links." action={<Link href="/verify" className="btn outline">Verify a credential</Link>}/><Card icon={Gauge} title={'SkillBridge Score · '+(result??'Not yet available')} description="The score averages your most recent valid credential per skill. Credentials issued in the past year have weight 1. Older credentials have weight 0.75."/>
+ {credentials.length?<div className="catalog-grid">{credentials.map(item=><Card title={item.skill} key={item.id} icon={BadgeCheck}><p>{item.level} · {item.score}% · {date(item.issued)}</p><div className="button-row">{!item.revoked&&<a className="btn primary small" href={'/api/credentials/'+item.id+'/certificate'} download>Download certificate</a>}<Link className="text-link" href={'/verify/'+item.id}>{item.revoked?'View revoked credential':'Verify credential'} <ArrowRight size={16}/></Link></div></Card>)}</div>:<Card><Empty title="You haven’t earned any credentials yet"><Link href="/assessments" className="text-link">Find an assessment <ArrowRight size={16}/></Link></Empty></Card>}</>
 }
 export function Security({user}:{user:RecordRow}){
  const sessions=rows('SELECT token,created,device FROM sessions WHERE user_id=? AND expiry>? ORDER BY created DESC',user.id,serverTime())
