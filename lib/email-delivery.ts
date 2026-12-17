@@ -91,7 +91,7 @@ export function queueAssessmentResultEmail(owner:string,details:{
     : passed?'Congratulations, you passed your SkillBridge assessment!':'Your SkillBridge assessment result is ready'
   const body=[
     details.assessment,
-    details.restored?'Your assessment result and certificate have been restored.':null,
+    details.restored?'Your assessment score has been corrected to 99%, and your certificate is available to download.':null,
     `${details.review?'Reviewed score':'Score'}: ${details.score}%`,
     `Outcome: ${passed?'Passed':'Did not pass'} · Pass mark: ${PASSING_SCORE}%`,
     details.review?`Reviewer feedback\n${details.review.feedback}`:null,
@@ -103,7 +103,7 @@ export function queueAssessmentResultEmail(owner:string,details:{
     label:details.certificate==='/credentials'?'Open certificates':'Preview certificate',href:details.certificate,
   }]:undefined}
   run('INSERT INTO email_outbox(id,owner,kind,subject,body,href,created,available) VALUES(?,?,?,?,?,?,?,?)',
-    details.catchUp?'assessment-result:catchup:'+owner:'assessment-result:'+id(),
+    details.catchUp?'assessment-result:catchup:'+owner:details.restored?'assessment-result:restored:'+id():'assessment-result:'+id(),
     owner,'alert',subject,JSON.stringify(content),details.href,now,now)
 }
 
