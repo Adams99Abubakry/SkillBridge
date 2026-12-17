@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/opportunities",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/credential-restoration",
+      "schedule": "* * * * *"
     }
   ],
   "installCommand": "npm ci"

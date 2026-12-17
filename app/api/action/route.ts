@@ -802,8 +802,6 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
             certificate:credential?'/credentials/'+credential.id:undefined,
             review:{feedback,appeal:attempt.status==='Complete'},
           })
-        }else if(action==='admin-revoke'){
-          check(run('UPDATE credentials SET revoked=? WHERE id=? AND revoked IS NULL',millis(),target).changes,'Credential is already revoked or missing.')
         }else if(action==='admin-job'){
           check(run('UPDATE jobs SET active=0 WHERE id=?',target).changes,'Listing unavailable.')
           run('INSERT OR IGNORE INTO job_moderation VALUES(?,?,?)',target,user.id,millis())

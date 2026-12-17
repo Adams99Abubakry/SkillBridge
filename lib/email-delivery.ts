@@ -82,15 +82,16 @@ export function consumeEmailCode(email: string,purpose: EmailPurpose,digest: str
 }
 
 export function queueAssessmentResultEmail(owner:string,details:{
-  assessment:string; score:number; href:string; certificate?:string; review?:{feedback:string;appeal:boolean}; catchUp?:boolean
+  assessment:string; score:number; href:string; certificate?:string; review?:{feedback:string;appeal:boolean}; catchUp?:boolean; restored?:boolean
 }){
   if(!emailSettings())return
   const passed=details.score>=PASSING_SCORE
-  const subject=details.review
+  const subject=details.restored?'Your SkillBridge certificate is available again':details.review
     ? details.review.appeal?'Your SkillBridge assessment appeal has been reviewed':'Your SkillBridge assessment has been reviewed'
     : passed?'Congratulations, you passed your SkillBridge assessment!':'Your SkillBridge assessment result is ready'
   const body=[
     details.assessment,
+    details.restored?'Your assessment result and certificate have been restored.':null,
     `${details.review?'Reviewed score':'Score'}: ${details.score}%`,
     `Outcome: ${passed?'Passed':'Did not pass'} · Pass mark: ${PASSING_SCORE}%`,
     details.review?`Reviewer feedback\n${details.review.feedback}`:null,
