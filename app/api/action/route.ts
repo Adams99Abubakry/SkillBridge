@@ -17,7 +17,7 @@ import { checkout,paystackEnabled,settle } from '@/lib/paystack'
 import { model } from '@/lib/ai'
 import { assignedTemplates,careers } from '@/lib/careers'
 import { emailSettings } from '@/lib/brevo'
-import { canResetByEmail,checkEmailCode,consumeEmailCode,deliverQueuedEmails,emailPurposes,issueEmailCode,type EmailPurpose } from '@/lib/email-delivery'
+import { canResetByEmail,checkEmailCode,consumeEmailCode,deliverQueuedEmails,emailPurposes,issueEmailCode,queueAssessmentResultEmail,type EmailPurpose } from '@/lib/email-delivery'
 
 export const runtime='nodejs'
 export const maxDuration=60
@@ -465,7 +465,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       return response(preview)
     }
     if(action==='submit-assessment'){
-      const attempt=requireRow(row(`SELECT a.*,t.skill,t.level FROM attempts a JOIN templates t ON t.id=a.template
+      const attempt=requireRow(row(`SELECT a.*,t.skill,t.level,t.title FROM attempts a JOIN templates t ON t.id=a.template
        WHERE a.id=? AND a.owner=? AND a.template LIKE 'quiz-%'`,target,user.id))
       check(attempt.status==='In progress','This assessment is already graded.',409)
       check(attempt.agreed_at,'Agree to the assessment instructions before submitting.',403)
@@ -491,7 +491,11 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
       transaction(()=>{
         check(run("UPDATE attempts SET answers=?,score=?,feedback=?,status='Complete',finished=? WHERE id=? AND status='In progress'",
           JSON.stringify({selections,code,coding,activity}),score,JSON.stringify(feedback),millis(),target).changes,'This assessment is already graded.',409)
-        issue(attempt,user.name,score)
+        const credential=issue(attempt,user.name,score)
+        queueAssessmentResultEmail(user.id,{
+          assessment:attempt.title, score, href:'/assessment/'+target,
+          certificate:credential?'/credentials/'+credential:undefined,
+        })
       })
       return ok(score>=PASSING_SCORE?'Passed. Applications are now unlocked.':'Your assessment was graded.','/assessment/'+target)
     }
@@ -702,7 +706,7 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
         run(`INSERT INTO email_preferences VALUES(?,1,?,?) ON CONFLICT(owner)
           DO UPDATE SET verified=1,alerts=excluded.alerts,reminders=excluded.reminders`,
           user.id,Number(form.has('alerts')),Number(form.has('reminders')))
-        if(!form.has('alerts'))run("DELETE FROM email_outbox WHERE owner=? AND kind='alert' AND status='pending' AND id NOT LIKE 'job-digest:%'",user.id)
+        if(!form.has('alerts'))run("DELETE FROM email_outbox WHERE owner=? AND kind='alert' AND status='pending' AND id NOT LIKE 'job-digest:%' AND id NOT LIKE 'assessment-result:%'",user.id)
       })
       return ok('Email preferences saved.')
     }
@@ -783,13 +787,21 @@ async function handleAction(request:NextRequest,form:FormData,evidence:{upload:(
             review.status==='verified'?'Your face verification is complete.':
             'Your photo ID was approved. Your public profile can now show a Verified User badge.','/identity')
         }else if(action==='admin-review'){
-          const attempt=requireRow(row('SELECT a.*,t.skill,t.level,p.name FROM attempts a JOIN templates t ON t.id=a.template JOIN profiles p ON p.id=a.owner WHERE a.id=?',target))
+          const attempt=requireRow(row('SELECT a.*,t.skill,t.level,t.title,p.name FROM attempts a JOIN templates t ON t.id=a.template JOIN profiles p ON p.id=a.owner WHERE a.id=?',target))
           check(attempt.status==='Awaiting review'||(attempt.status==='Complete'&&attempt.review&&!attempt.review.startsWith('Resolved: ')),'No pending review.')
           const value=integer('score',0,100)
-          run("UPDATE attempts SET status='Complete',score=?,feedback=?,review=? WHERE id=?",value,JSON.stringify([{prompt:'Reviewer feedback',explanation:required('detail')}]),attempt.review?'Resolved: '+attempt.review:null,target)
+          const feedback=required('detail')
+          run("UPDATE attempts SET status='Complete',score=?,feedback=?,review=? WHERE id=?",value,JSON.stringify([{prompt:'Reviewer feedback',explanation:feedback}]),attempt.review?'Resolved: '+attempt.review:null,target)
           if(attempt.status==='Complete'&&Number(attempt.score)!==value)run('UPDATE credentials SET revoked=? WHERE attempt=? AND revoked IS NULL',millis(),target)
           if(attempt.status==='Awaiting review'||Number(attempt.score)<PASSING_SCORE)issue(attempt,attempt.name,value)
-          notify(attempt.owner,'Your assessment review is ready.','/assessment/'+target)
+          const href='/assessment/'+target
+          notify(attempt.owner,'Your assessment review is ready.',href,'in-app')
+          const credential=row('SELECT id FROM credentials WHERE attempt=? AND revoked IS NULL',target)
+          queueAssessmentResultEmail(attempt.owner,{
+            assessment:attempt.title, score:value, href,
+            certificate:credential?'/credentials/'+credential.id:undefined,
+            review:{feedback,appeal:attempt.status==='Complete'},
+          })
         }else if(action==='admin-revoke'){
           check(run('UPDATE credentials SET revoked=? WHERE id=? AND revoked IS NULL',millis(),target).changes,'Credential is already revoked or missing.')
         }else if(action==='admin-job'){

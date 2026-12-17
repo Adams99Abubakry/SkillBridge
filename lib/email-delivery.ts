@@ -1,8 +1,9 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto'
+import { PASSING_SCORE } from './assessment'
 import { gigSource } from './gigs'
 import { limit, matches } from './auth'
 import { emailSettings,sendEmail } from './brevo'
-import { digest as hash,ready,row,rows,run,StateConflict,transaction,withMutation } from './db'
+import { digest as hash,id,ready,row,rows,run,StateConflict,transaction,withMutation } from './db'
 
 export const emailPurposes = ['register','verify','recover','login'] as const
 export type EmailPurpose = (typeof emailPurposes)[number]
@@ -80,7 +81,65 @@ export function consumeEmailCode(email: string,purpose: EmailPurpose,digest: str
     email,purpose,digest,Date.now()).changes
 }
 
-const eligible = `((o.id LIKE 'job-digest:%' AND o.created>? AND NOT EXISTS(
+export function queueAssessmentResultEmail(owner:string,details:{
+  assessment:string; score:number; href:string; certificate?:string; review?:{feedback:string;appeal:boolean}; catchUp?:boolean
+}){
+  if(!emailSettings())return
+  const passed=details.score>=PASSING_SCORE
+  const subject=details.review
+    ? details.review.appeal?'Your SkillBridge assessment appeal has been reviewed':'Your SkillBridge assessment has been reviewed'
+    : passed?'Congratulations, you passed your SkillBridge assessment!':'Your SkillBridge assessment result is ready'
+  const body=[
+    details.assessment,
+    `${details.review?'Reviewed score':'Score'}: ${details.score}%`,
+    `Outcome: ${passed?'Passed':'Did not pass'} · Pass mark: ${PASSING_SCORE}%`,
+    details.review?`Reviewer feedback\n${details.review.feedback}`:null,
+    passed&&details.certificate?'Congratulations! Open your certificates to download a verified copy.':null,
+    !passed?'Review your result and feedback, then start a new attempt when you’re ready.':null,
+  ].filter(Boolean).join('\n\n')
+  const now=Date.now()
+  const content={body,links:details.certificate?[{
+    label:details.certificate==='/credentials'?'Open certificates':'Preview certificate',href:details.certificate,
+  }]:undefined}
+  run('INSERT INTO email_outbox(id,owner,kind,subject,body,href,created,available) VALUES(?,?,?,?,?,?,?,?)',
+    details.catchUp?'assessment-result:catchup:'+owner:'assessment-result:'+id(),
+    owner,'alert',subject,JSON.stringify(content),details.href,now,now)
+}
+
+export async function queueExistingAssessmentResults(){
+  if(!emailSettings())return 0
+  return emailMutation(()=>transaction(()=>{
+    const key='assessment-result-catchup-complete'
+    if(row('SELECT key FROM app_meta WHERE key=?',key))return 0
+    const candidates=rows(`WITH ranked AS (
+      SELECT a.id,a.owner,a.score,a.review,t.title,c.revoked AS revoked,CASE WHEN c.revoked IS NULL THEN c.id END AS certificate,
+        CASE WHEN json_valid(a.feedback) THEN json_extract(a.feedback,'$[0].prompt') END AS feedback_prompt,
+        CASE WHEN json_valid(a.feedback) THEN json_extract(a.feedback,'$[0].explanation') END AS feedback_text,
+        ROW_NUMBER() OVER(PARTITION BY a.owner ORDER BY
+          CASE WHEN c.id IS NOT NULL AND c.revoked IS NULL THEN 0 WHEN a.score>=? THEN 1 ELSE 2 END,
+          COALESCE(a.finished,a.created) DESC,a.id) AS rank
+      FROM attempts a JOIN templates t ON t.id=a.template
+      LEFT JOIN credentials c ON c.attempt=a.id
+      WHERE a.status='Complete' AND a.score IS NOT NULL
+    )
+    SELECT r.* FROM ranked r WHERE r.rank=1 AND NOT EXISTS(
+      SELECT 1 FROM email_outbox o WHERE o.owner=r.owner AND o.href='/assessment/'||r.id AND o.id LIKE 'assessment-result:%'
+    )`,PASSING_SCORE)
+    for(const attempt of candidates){
+      const score=Number(attempt.score)
+      queueAssessmentResultEmail(attempt.owner,{
+        assessment:attempt.title,score,href:'/assessment/'+attempt.id,catchUp:true,
+        certificate:attempt.certificate?'/credentials/'+attempt.certificate:score>=PASSING_SCORE&&!attempt.revoked?'/credentials':undefined,
+        review:attempt.feedback_prompt==='Reviewer feedback'&&typeof attempt.feedback_text==='string'
+          ? {feedback:attempt.feedback_text,appeal:attempt.review?.startsWith('Resolved: ')??false}:undefined,
+      })
+    }
+    run('INSERT INTO app_meta(key,value) VALUES(?,?)',key,String(Date.now()))
+    return candidates.length
+  }))
+}
+
+const eligible = `(o.id LIKE 'assessment-result:%' OR (o.id LIKE 'job-digest:%' AND o.created>? AND NOT EXISTS(
  SELECT 1 FROM job_digest_opt_out d WHERE d.owner=o.owner
  )) OR (o.id LIKE 'weekly:%' AND NOT EXISTS(
  SELECT 1 FROM weekly_email_opt_out w WHERE w.owner=o.owner
@@ -162,8 +221,9 @@ export async function deliverQueuedEmails(batchSize=8) {
     if (remaining<=0) return []
     const messages = rows(`SELECT o.*,u.email FROM email_outbox o JOIN users u ON u.id=o.owner
       LEFT JOIN email_preferences p ON p.owner=o.owner
-      WHERE o.status='pending' AND o.available<=? AND o.created>? AND ${eligible}
-      ORDER BY CASE o.kind WHEN 'security' THEN 0 WHEN 'reminder' THEN 1 ELSE 2 END,o.created LIMIT ?`,
+      WHERE o.status='pending' AND o.available<=? AND (o.created>? OR o.id LIKE 'assessment-result:catchup:%') AND ${eligible}
+      ORDER BY CASE WHEN o.kind='security' THEN 0 WHEN o.id LIKE 'assessment-result:%' THEN 1
+      WHEN o.kind='reminder' THEN 2 ELSE 3 END,o.created LIMIT ?`,
       now,now-7*oneDay,now-oneDay,today,remaining)
     for (const message of messages) run("UPDATE email_outbox SET status='sending',attempts=attempts+1 WHERE id=?",message.id)
     if (messages.length) run('INSERT OR REPLACE INTO app_meta VALUES(?,?)',budgetKey,String(sent+messages.length))
@@ -174,10 +234,11 @@ export async function deliverQueuedEmails(batchSize=8) {
     let status = 0
     try {
       const isDigest=message.id.startsWith('job-digest:')
-      const content=isDigest?JSON.parse(message.body):{body:message.body}
+      const isAssessment=message.id.startsWith('assessment-result:')
+      const content=isDigest||isAssessment?JSON.parse(message.body):{body:message.body}
       status = await sendEmail(message.email,{
         subject:message.subject,...content,href:message.href,
-        action:isDigest?'Browse all jobs':undefined,preferences:true,
+        action:isDigest?'Browse all jobs':isAssessment?'View assessment result':undefined,preferences:!isAssessment,
       })
     } catch { /* An ambiguous response must not cause a duplicate email. */ }
     if (status<200 || status>=300) console.error('Brevo queued email deferred',status)
