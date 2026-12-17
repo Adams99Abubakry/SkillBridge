@@ -1,9 +1,10 @@
 import type { NextConfig } from 'next'
 const config: NextConfig = {
   poweredByHeader:false,
+  serverExternalPackages:['pdfkit'],
   outputFileTracingIncludes:{
     '/*':['./lib/schema.sql','./content/official-jobs.json'],
-    '/api/credentials/*/certificate':['./public/email-logo.png','./lib/certificate-assets/*.ttf'],
+    '/api/credentials/*/certificate':['./public/email-logo.png','./lib/certificate-assets/*.ttf','./node_modules/pdfkit/js/data/**/*'],
   },
   distDir:process.env.SKILLBRIDGE_DIST_DIR || '.next',
   async headers(){return [{source:'/:path*',headers:[

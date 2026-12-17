@@ -53,7 +53,7 @@ export default async function Assessment({params}:{params:Promise<{id:string}>})
     {attempt.status==='Awaiting review'&&<p>Your submission is ready for a human reviewer. We’ll notify you when feedback is available.</p>}
     {graded?.coding&&<p>Code tests passed · {graded.coding.passed} of {graded.coding.total}</p>}
     {passed&&<div className="button-row"><Link className="btn primary" href="/jobs">Browse jobs</Link><Link className="btn outline" href="/marketplace?gigs=1">Browse gigs</Link></div>}
-    {credential&&<Link className="btn primary" href={'/verify/'+credential.id}>View your credential <ArrowRight size={16}/></Link>}
+    {credential&&<div className="button-row"><Link className="btn primary" href={'/credentials/'+credential.id}>Preview certificate</Link><Link className="btn outline" href={'/verify/'+credential.id}>Verify credential <ArrowRight size={16}/></Link></div>}
     {attempt.feedback&&(JSON.parse(attempt.feedback) as {prompt:string;correct?:boolean;explanation?:string}[]).map((item,index)=><div className="hiring-item" key={index}><strong>{item.prompt}</strong>{item.correct!==undefined&&<p>{item.correct?'Correct':'Needs improvement'}</p>}<p className="muted">{item.explanation}</p></div>)}
    </Card>
    {transcript.length>0&&<Card title="Your transcript">

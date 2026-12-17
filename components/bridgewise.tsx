@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, BriefcaseBusiness, CircleHelp, LoaderCircle, MessageCircle, Send, Sparkles, X, Zap } from 'lucide-react'
+import { ArrowUpRight, BriefcaseBusiness, CircleHelp, LoaderCircle, Send, Sparkles, X, Zap } from 'lucide-react'
 import type { BridgewiseListing, BridgewiseMode, BridgewiseTurn } from '@/lib/bridgewise-types'
 
 type Message = BridgewiseTurn & {listings?:BridgewiseListing[];browse?:string}
@@ -105,7 +105,7 @@ export function Bridgewise(){
   }}>
     <button ref={launcher} type="button" className="bridgewise-launcher" aria-controls="bridgewise-panel" aria-expanded={open}
       aria-label={open?'Close Bridgewise chat':'Open Bridgewise chat'} onClick={()=>open?close():setOpen(true)}>
-      {open?<X size={22}/>:<MessageCircle size={22}/>}<span>Bridgewise</span>
+      <span className="bridgewise-launcher-emblem">{open?<X size={17}/>:<Sparkles size={19}/>}</span><span>Chat with <strong>Bridgewise</strong></span>
     </button>
     <section id="bridgewise-panel" className="bridgewise-chat" role="dialog" aria-label="Bridgewise chat" hidden={!open}>
     <div className="bridgewise-top">

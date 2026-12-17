@@ -8,13 +8,14 @@ import { certificateSigner } from './credential-verification'
 type Certificate = {id:string;name:string;skill:string;level:string;score:number;issued:number}
 
 export async function certificatePDF(record:Certificate,verifyURL:string){
+  const fontPath = join(process.cwd(),'lib','certificate-assets','NotoSans.ttf')
   const [logo,font,serif,signature] = await Promise.all([
     readFile(join(process.cwd(),'public','email-logo.png')),
-    readFile(join(process.cwd(),'lib','certificate-assets','NotoSans.ttf')),
+    readFile(fontPath),
     readFile(join(process.cwd(),'lib','certificate-assets','Lora.ttf')),
     readFile(join(process.cwd(),'lib','certificate-assets','Lora-Italic.ttf')),
   ])
-  const pdf = new PDFDocument({size:'A4',layout:'landscape',margin:0,
+  const pdf = new PDFDocument({size:'A4',layout:'landscape',margin:0,font:fontPath,
     info:{Title:'SkillBridge Certificate of Achievement',Author:'SkillBridge',Subject:record.skill}})
   pdf.registerFont('Certificate Sans',font)
   pdf.registerFont('Certificate Serif',serif)

@@ -23,7 +23,7 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
       'Content-Disposition':'attachment; filename="SkillBridge-Certificate.pdf"',
     }})
   } catch(error) {
-    console.error('SkillBridge certificate generation failed',error instanceof Error?error.name:'unknown')
+    console.error('SkillBridge certificate generation failed',error instanceof Error?{name:error.name,message:error.message}:null)
     return new Response('Could not generate your certificate. Try again.',{status:503,headers})
   }
 }
