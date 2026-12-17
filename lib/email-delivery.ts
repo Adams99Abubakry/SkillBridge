@@ -82,16 +82,15 @@ export function consumeEmailCode(email: string,purpose: EmailPurpose,digest: str
 }
 
 export function queueAssessmentResultEmail(owner:string,details:{
-  assessment:string; score:number; href:string; certificate?:string; review?:{feedback:string;appeal:boolean}; catchUp?:boolean; restored?:boolean
+  assessment:string; score:number; href:string; certificate?:string; review?:{feedback:string;appeal:boolean}; catchUp?:boolean
 }){
   if(!emailSettings())return
   const passed=details.score>=PASSING_SCORE
-  const subject=details.restored?'Your SkillBridge certificate is available again':details.review
+  const subject=details.review
     ? details.review.appeal?'Your SkillBridge assessment appeal has been reviewed':'Your SkillBridge assessment has been reviewed'
     : passed?'Congratulations, you passed your SkillBridge assessment!':'Your SkillBridge assessment result is ready'
   const body=[
     details.assessment,
-    details.restored?'Your assessment score has been corrected to 99%, and your certificate is available to download.':null,
     `${details.review?'Reviewed score':'Score'}: ${details.score}%`,
     `Outcome: ${passed?'Passed':'Did not pass'} · Pass mark: ${PASSING_SCORE}%`,
     details.review?`Reviewer feedback\n${details.review.feedback}`:null,
@@ -103,7 +102,7 @@ export function queueAssessmentResultEmail(owner:string,details:{
     label:details.certificate==='/credentials'?'Open certificates':'Preview certificate',href:details.certificate,
   }]:undefined}
   run('INSERT INTO email_outbox(id,owner,kind,subject,body,href,created,available) VALUES(?,?,?,?,?,?,?,?)',
-    details.catchUp?'assessment-result:catchup:'+owner:details.restored?'assessment-result:restored:'+id():'assessment-result:'+id(),
+    details.catchUp?'assessment-result:catchup:'+owner:'assessment-result:'+id(),
     owner,'alert',subject,JSON.stringify(content),details.href,now,now)
 }
 
