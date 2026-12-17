@@ -64,7 +64,7 @@ export function Dashboard({user}:{user:RecordRow}){
  <div className="stats-grid">{[[Gauge,'SkillBridge Score',result??'—','credentials'],[ShieldCheck,'Active credentials',credentialCount,'credentials'],[GraduationCap,'Pending assessments',active,'assessments'],[BriefcaseBusiness,'Applications',applications,'applications']].map(([Icon,title,value,href])=>{const Symbol=Icon as typeof Gauge;return <Link className="stat" href={'/'+href} key={String(title)}><span className="tile-icon"><Symbol size={19}/></span><strong>{String(value)}</strong><span>{String(title)}</span></Link>})}</div>
  <div className="columns"><Card title="Recent assessments">{latest.length?latest.map(item=><Link className="list-row" href={'/assessment/'+item.id} key={item.id}><strong>{item.title}</strong><span>{item.score===null?item.status:item.score+'%'}</span></Link>):<Empty title="No assessments yet"><Link className="text-link" href="/assessments">View assessments <ArrowRight size={16}/></Link></Empty>}</Card>
  <Card title={user.career_role?'Recommended jobs':'Latest opportunities'}>{opportunities.length?opportunities.map(item=><Link className="list-row" href={'/jobs?id='+item.id} key={item.id}><strong>{item.title}</strong><span>{item.source===gigSource?item.industry:item.organization}</span></Link>):<Empty title="No active job listings"/>}</Card></div>
- <div className="columns"><Card title="Portfolio projects" icon={FolderOpen} description={count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')+' projects'}><Link className="text-link" href="/workspace-profile#portfolio">Manage portfolio <ArrowRight size={16}/></Link></Card><Card title="Career assistant" icon={Sparkles} description="Get guidance based on your profile and assessment history."><Link className="text-link" href="/career">Get career guidance <ArrowRight size={16}/></Link></Card></div></>
+ <div className="columns"><Card title="Portfolio projects" icon={FolderOpen} description={count('SELECT COUNT(*) n FROM portfolio WHERE owner=?')+' projects'}><Link className="text-link" href="/workspace-profile#portfolio">Manage portfolio <ArrowRight size={16}/></Link></Card><Card title="Bridgewise" icon={Sparkles} description="Ask questions, prepare for interviews, and find jobs and gigs."><Link className="text-link" href="/bridgewise">Open Bridgewise <ArrowRight size={16}/></Link></Card></div></>
 }
 
 export function ProfileEditor({user}:{user:RecordRow}){
@@ -146,7 +146,6 @@ export function Notifications({user}:{user:RecordRow}){
   <Card>{list.length?list.map(item=><Link href={item.href} key={item.id} className={'list-row '+(!item.read?'unread':'')}><strong>{item.body}</strong><span>{date(item.created)}</span></Link>):<Empty title="You’re all caught up"/>}</Card>
  </>
 }
-export function Career(){return <><Title title="Career assistant" description="Use your profile and assessment history to plan your next career move."/><Card title="Ask for guidance" icon={Sparkles}><ActionForm action="career" button="Get guidance" arrow><Area name="prompt" label="What would you like help with?" placeholder="What should I build for my next portfolio project?" required/></ActionForm></Card></>}
 export function Plans({user}:{user:RecordRow}){
  const list=rows('SELECT * FROM plans ORDER BY price')
  const subscription=row("SELECT plan FROM subscriptions WHERE owner=? AND status='Active'",user.id)

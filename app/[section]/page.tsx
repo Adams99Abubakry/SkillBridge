@@ -4,13 +4,14 @@ import { ArrowRight } from 'lucide-react'
 import { scheduleJobRefresh } from '@/lib/job-feeds'
 import { current } from '@/lib/auth'
 import { Card, Footer, Header, Shell, Title } from '@/components/ui'
-import { Assessments,AuthPage,Career,Credentials,Dashboard,Notifications,Plans,ProfileEditor,Security } from '@/components/workspace'
+import { Assessments,AuthPage,Credentials,Dashboard,Notifications,Plans,ProfileEditor,Security } from '@/components/workspace'
 import { Applications,Employer,Jobs,Talent,param,type Query } from '@/components/opportunities'
 import { Contracts,Marketplace,Messages } from '@/components/marketplace'
 import { Identity } from '@/components/identity'
 import { Admin } from '@/components/admin'
+import { Bridgewise } from '@/components/bridgewise'
 
-const sections=['login','register','recover','dashboard','workspace-profile','assessments','credentials','jobs','applications','marketplace','contracts','employer','talent','messages','notifications','career','billing','security','identity','admin','verify','privacy','terms','contact']
+const sections=['login','register','recover','dashboard','workspace-profile','assessments','credentials','jobs','applications','marketplace','contracts','employer','talent','messages','notifications','career','bridgewise','billing','security','identity','admin','verify','privacy','terms','contact']
 const open=['jobs','marketplace','employer','verify','privacy','terms','contact','login','register','recover']
 export default async function Section({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Query>}){
  const [{section},query]=await Promise.all([params,searchParams])
@@ -35,7 +36,8 @@ export default async function Section({params,searchParams}:{params:Promise<{sec
   case 'talent':content=<Talent user={user!} query={query}/>;break
   case 'messages':content=<Messages user={user!} query={query}/>;break
   case 'notifications':content=<Notifications user={user!}/>;break
-  case 'career':content=<Career/>;break
+  case 'career':redirect('/bridgewise')
+  case 'bridgewise':content=<Bridgewise/>;break
   case 'billing':content=<Plans user={user!}/>;break
   case 'identity':content=<Identity user={user!} returnSession={param(query,'verificationSessionId')}/>;break
   case 'security':content=<Security user={user!}/>;break

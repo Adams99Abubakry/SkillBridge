@@ -1,16 +1,23 @@
-export async function model(system:string,input:string,maxTokens=70){
-  const endpoint=process.env.AI_BASE_URL
-  const name=process.env.AI_MODEL
+import type { BridgewiseTurn } from './bridgewise-types'
+
+export async function model(system:string,input:string,maxTokens=70,options?:{history:BridgewiseTurn[];gateway?:boolean}){
+  const gatewayToken = options?.gateway && (process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN)
+  const endpoint = gatewayToken ? 'https://ai-gateway.vercel.sh/v1' : process.env.AI_BASE_URL
+  const name = gatewayToken ? 'google/gemini-2.5-flash-lite' : process.env.AI_MODEL
+  const key = gatewayToken || process.env.AI_API_KEY
   if(!endpoint || !name) return null
   try{
     const response=await fetch(endpoint.replace(/\/$/,'')+'/chat/completions',{
-      method:'POST', headers:{'Content-Type':'application/json',...(process.env.AI_API_KEY?{Authorization:'Bearer '+process.env.AI_API_KEY}:{})},
-      body:JSON.stringify({model:name,messages:[{role:'system',content:system},{role:'user',content:input}],temperature:0.35,max_tokens:maxTokens}),
-      signal:AbortSignal.timeout(55000),cache:'no-store'
+      method:'POST', headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},
+      body:JSON.stringify({model:name,messages:[{role:'system',content:system},...(options?.history??[]),{role:'user',content:input}],temperature:0.35,max_tokens:maxTokens}),
+      signal:AbortSignal.timeout(options ? 25000 : 55000),cache:'no-store'
     })
-    if(!response.ok) return null
+    if(!response.ok){
+      if(options?.gateway)console.warn('Bridgewise model HTTP status',response.status)
+      return null
+    }
     const data=await response.json()
     const answer=data.choices?.[0]?.message?.content
-    return typeof answer==='string' && answer.trim()?answer.trim().slice(0,2500):null
+    return typeof answer==='string' && answer.trim()?answer.trim().slice(0,options?4800:2500):null
   }catch{return null}
 }

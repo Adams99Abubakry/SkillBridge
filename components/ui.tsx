@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, BriefcaseBusiness, CheckCheck, Compass, CreditCard, Fingerprint, Gauge, GraduationCap, LayoutDashboard, MessageSquare, Settings, ScanFace, ShieldCheck, UserRound, UsersRound, Bell, FolderKanban, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BriefcaseBusiness, CheckCheck, Compass, CreditCard, Fingerprint, Sparkles, GraduationCap, LayoutDashboard, MessageSquare, Settings, ScanFace, ShieldCheck, UserRound, UsersRound, Bell, FolderKanban, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ActionForm, Theme } from './forms'
 import { KeepSession } from './session-lifecycle'
@@ -14,7 +14,7 @@ export function Header({signed=false}:{signed?:boolean}){
  return <header className="site-header">{signed&&<KeepSession/>}<div className="wrap nav-inner"><Logo/><div className="desktop-navigation">{navigation}</div><div className="nav-actions"><Theme/><div className="desktop-navigation nav-account">{accounts}</div></div><MobileMenu label="Main menu">{navigation}<div className="nav-account">{accounts}</div></MobileMenu></div></header>
 }
 const links:[string,string,LucideIcon][]=[
- ['dashboard','Overview',LayoutDashboard],['workspace-profile','My profile',UserRound],['assessments','Assessments',GraduationCap],['credentials','Credentials',ShieldCheck],['jobs','Find jobs',BriefcaseBusiness],['applications','Applications',CheckCheck],['marketplace','Marketplace',Compass],['contracts','Contracts',FolderKanban],['employer','Employer hub',UsersRound],['messages','Messages',MessageSquare],['notifications','Notifications',Bell],['career','Career assistant',Gauge],['billing','Plans',CreditCard],['security','Account security',Fingerprint],['identity','Identity verification',ScanFace],
+ ['dashboard','Overview',LayoutDashboard],['workspace-profile','My profile',UserRound],['assessments','Assessments',GraduationCap],['credentials','Credentials',ShieldCheck],['jobs','Find jobs',BriefcaseBusiness],['applications','Applications',CheckCheck],['marketplace','Marketplace',Compass],['contracts','Contracts',FolderKanban],['employer','Employer hub',UsersRound],['messages','Messages',MessageSquare],['notifications','Notifications',Bell],['bridgewise','Bridgewise',Sparkles],['billing','Plans',CreditCard],['security','Account security',Fingerprint],['identity','Identity verification',ScanFace],
 ]
 export function Shell({user,active,children}:{user:RecordRow;active:string;children:ReactNode}){
  const navigation=<nav className="sidebar-links" aria-label="Workspace navigation">{[...links,...(user.role==='admin'?[['admin','Administration',Settings] as [string,string,LucideIcon]]:[])].map(([href,label,Icon])=><Link key={href} className={active===href?'selected':''} aria-current={active===href?'page':undefined} href={'/'+href}><Icon size={18}/> {label}</Link>)}</nav>
